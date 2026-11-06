@@ -233,6 +233,18 @@ out:
   return ret;
 }
 
+static int session_enable(struct c_session *session, void *userdata) {
+  struct c_output_manager *mgr = userdata;
+  struct c_output *o;
+  c_list_for_each(mgr->outputs, o) {
+    c_output_commit(mgr, o);
+  }
+  return 0;
+}
+static int session_disable(struct c_session *session, void *userdata) {
+  return 0;
+}
+
 C_EVENT_CALLBACK drm_callback(struct c_event_loop *loop, int fd, void *userdata) {
   struct c_output_manager *mgr = userdata;
   if (handle_drm_event(mgr) == -1) 
@@ -366,6 +378,7 @@ struct c_output_manager *c_output_manager_init(struct c_session *session, struct
   presented.pageflip = wp_presentation_presented;
   buffer_released.pageflip = wl_buffer_released;
 
+
   struct c_output_manager *mgr = calloc(1, sizeof(*mgr));
   if (!mgr) {
     c_log_errno(C_LOG_ERROR, "failed to allocate c_output_manager");
@@ -422,6 +435,10 @@ struct c_output_manager *c_output_manager_init(struct c_session *session, struct
 
   c_wl_interface_support("wl_drm", on_wl_drm_bind, mgr);
   c_wl_interface_support("wp_presentation", on_wp_presentation_bind, NULL);
+
+  session->cb.enable = session_enable;
+  session->cb.disable = session_disable;
+  session->cb.userdata = mgr;
 
   c_event_loop_add(loop, drm_fd, drm_callback, mgr);
 

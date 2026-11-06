@@ -14,8 +14,14 @@ struct c_session_device {
 struct c_session {
   struct c_seat *seat;
   struct c_input *input;
+  struct c_event_loop *loop;
   int active;
   c_list *devices;
+  struct { 
+    int (*enable)(struct c_session *session, void *userdata);
+    int (*disable)(struct c_session *session, void *userdata);
+    void *userdata;
+  } cb;
 };
 
 struct c_session *c_session_init(struct c_event_loop *loop, struct c_input_config *config);

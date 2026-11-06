@@ -1228,6 +1228,7 @@ int on_xdg_toplevel_set_fullscreen(struct c_wl_connection *conn, c_wl_args args,
 int on_xdg_toplevel_destroy(struct c_wl_connection *conn, c_wl_args args, void *userdata) {
   struct c_xdg_surface *surface = c_wl_self(conn, args)->data;
   struct client *client = client_from_surface(surface->surface);
+  if (!client) return 0;
 
   int is_visible = client->tag & cuts.tag;
   struct monitor *mon = client->mon;
@@ -1578,7 +1579,7 @@ void move_focus(bind_args *args) {
   if (cuts.fullscreen & cuts.tag) return;
 
   struct client *next = tag_select_client(args->i);
-  if (next) {
+  if (next && next != cuts.focused_client) {
     client_change_focus(next, pointer_x, pointer_y);
     if (cuts.layout.func == zoom) {
       client_raise(next);
@@ -1635,6 +1636,38 @@ void change_nmaster(bind_args *args) {
     LAYOUT(mon);
 }
 
+void window_move_to_workspace(bind_args *args) {
+  if (!cuts.focused_client || cuts.tag == args->u) return;
+
+  cuts.focused_client->tag = args->u;
+  client_set_visibility(cuts.focused_client, 0);
+  client_raise(cuts.focused_client);
+
+  struct client *next;
+  if ((next = tag_select_client(1)))
+    client_change_focus(next, pointer_x, pointer_y);
+}
+
+void change_border(bind_args *args) {
+  border_width = CLAMP(border_width + args->i, 0, 50);
+
+  struct monitor *mon;
+  c_list_for_each(cuts.monitors, mon)
+    LAYOUT(mon);
+}
+
+void change_gap(bind_args *args) {
+  gap = CLAMP(gap + args->i, 0, 150);
+
+  struct monitor *mon;
+  c_list_for_each(cuts.monitors, mon)
+    LAYOUT(mon);
+}
+
+void switch_vt(bind_args *args) {
+  c_seat_switch_vt(cuts.session->seat, args->i);
+}
+
 void window_move(int done, bind_args *args) {
   if (!cuts.focused_client || (cuts.fullscreen & cuts.tag) ||
       !is_client(cuts.focused_client, C_SCENE_NODE_WINDOW))
@@ -1671,18 +1704,6 @@ void window_move(int done, bind_args *args) {
   c_scene_node_move(client->node, dist_x, dist_y);
   client_border_sync(client);
   output_commit(client->mon->output);
-}
-
-void window_move_to_workspace(bind_args *args) {
-  if (!cuts.focused_client || cuts.tag == args->u) return;
-
-  cuts.focused_client->tag = args->u;
-  client_set_visibility(cuts.focused_client, 0);
-  client_raise(cuts.focused_client);
-
-  struct client *next;
-  if ((next = tag_select_client(1)))
-    client_change_focus(next, pointer_x, pointer_y);
 }
 
 void window_resize(int done, bind_args *args) {
@@ -1724,21 +1745,6 @@ void window_resize(int done, bind_args *args) {
   cuts.pointer.is_dragging = !done;
 }
 
-void change_border(bind_args *args) {
-  border_width = CLAMP(border_width + args->i, 0, 50);
-
-  struct monitor *mon;
-  c_list_for_each(cuts.monitors, mon)
-    LAYOUT(mon);
-}
-
-void change_gap(bind_args *args) {
-  gap = CLAMP(gap + args->i, 0, 150);
-
-  struct monitor *mon;
-  c_list_for_each(cuts.monitors, mon)
-    LAYOUT(mon);
-}
 
 void zoom() {
   struct tile_layout layout;
@@ -1798,8 +1804,8 @@ void tile() {
     if (!is_client(client, C_SCENE_NODE_WINDOW)) continue;
 
     struct c_window *window = client->node->data;
-    if (is_client_fullscreen(client)) goto fullscreen;
-    if (is_client_floating(client)) goto floating;
+    if (is_client_fullscreen(client)) goto skip_tiling_and_border;
+    if (is_client_floating(client)) goto skip_tiling;
 
     if (i < nmaster) {
       window->x = layout.master.x;
@@ -1822,10 +1828,12 @@ void tile() {
     window->height -= border_width * 2;
     i++;
 
-floating:
+    c_log(C_LOG_INFO, "window [%s] %s w:%d h:%d x:%f y:%f", *window->app_id, *window->title, window->width, window->height, window->x, window->y);
+
+skip_tiling:
     client_border_sync(client);
 
-fullscreen:
+skip_tiling_and_border:
     if (cuts.focused_client == client)
       c_window_activate(window);
     else

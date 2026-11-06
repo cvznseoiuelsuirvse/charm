@@ -24,7 +24,6 @@ int hw_write(struct c_cursor *cur, void *buffer, size_t size, void *data) {
   int ret = 0;
   struct hw_data *d = data;
 
-
   if (gbm_bo_write(d->gbm_bo, buffer, size) != 0) {
     c_log_errno(C_LOG_ERROR, "gbm_bo_write failed");
     ret = 1;

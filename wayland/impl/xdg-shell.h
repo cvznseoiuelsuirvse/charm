@@ -57,7 +57,6 @@ struct c_xdg_surface {
   
   struct {
     struct c_wl_object *obj;
-
     char *title;
     char *app_id;
   } toplevel;

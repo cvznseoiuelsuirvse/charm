@@ -3,11 +3,6 @@
 
 #include "util/list.h"
 
-
-#define c_callback_notify(cb, st, func, ...)                                     \
-  if (((struct st *)cb->listeners)->func)                                        \
-    ((struct st *)cb->listeners)->func(__VA_ARGS__ __VA_OPT__(, ) cb->userdata);
-
 #define c_callback_notify_all(cb_list, st, func, ...)                          \
   {                                                                            \
     c_list *l = cb_list;                                                       \

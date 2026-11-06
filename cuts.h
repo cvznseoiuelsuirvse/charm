@@ -112,6 +112,7 @@ BIND_KEY(set_layout);
 BIND_KEY(toggle_fullscreen);
 BIND_KEY(change_border);
 BIND_KEY(change_gap);
+BIND_KEY(switch_vt);
 BIND_MOUSE_DRAG(window_move);
 BIND_MOUSE_DRAG(window_resize);
 LAYOUT_FUNC(tile);

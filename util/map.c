@@ -1,20 +1,22 @@
-#include "map.h"
-            
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "map.h"
+#include "log.h"
+
 c_map *c_map_new(size_t size) {
-  c_map *m = calloc(1, sizeof(c_map));
+  c_map *m = calloc(1, sizeof(*m));
+
   if (m == NULL) {
-    perror("malloc");
+    c_log_errno(C_LOG_ERROR, "calloc failed");
     return NULL;
   }
 
   m->size = size;
   m->pairs = calloc(size, sizeof(void *));
   if (m->pairs == NULL) {
-    perror("calloc");
+    c_log_errno(C_LOG_ERROR, "calloc failed");
     free(m);
     return NULL;
   }
@@ -45,7 +47,7 @@ int set_value(struct c_map_pair *pair, void *value, size_t value_size) {
   if (value_size > 0) {
     pair->value = calloc(1, value_size);
     if (!pair) {
-      perror("malloc");
+      c_log_errno(C_LOG_ERROR, "calloc failed");
       return -1;
     }
     memcpy(pair->value, value, value_size);
@@ -64,23 +66,25 @@ void *c_map_set(c_map *m, uint64_t key, void *value, size_t value_size) {
 
   if (current_pair && !current_pair->value) {
     current_pair->key = key;
+    current_pair->next = NULL;
+    current_pair->prev = NULL;
     set_value(current_pair, value, value_size);
     return current_pair->value;
   }
 
   struct c_map_pair *new_pair = calloc(1, sizeof(struct c_map_pair));
-  new_pair->prev = NULL;
-  new_pair->next = current_pair;
   new_pair->key = key;
+  new_pair->next = current_pair;
 
   set_value(new_pair, value, value_size);
   
   if (current_pair) {
     current_pair->prev = new_pair;
+  } else {
+    new_pair->prev = NULL;
   }
 
   m->pairs[n] = new_pair;
-
   return new_pair->value;
 };
 

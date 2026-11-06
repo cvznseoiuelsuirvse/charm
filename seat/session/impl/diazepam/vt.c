@@ -59,6 +59,13 @@ int vt_disable(int fd) {
 }
 
 int vt_enable(int fd) {
+  struct vt_mode mode = {0};
+
+  if (ioctl(fd, VT_SETMODE, &mode) < 0) {
+    c_log_errno(C_LOG_ERROR, "failed to VT_SETMODE");
+    return -1;
+  }
+
   if (vt_set_graphics(fd, 0) < 0) {
     c_log_errno(C_LOG_ERROR, "failed to disable graphics");
     return -1;
@@ -66,6 +73,20 @@ int vt_enable(int fd) {
 
   if (vt_set_keyboard(fd, 1) < 0) {
     c_log_errno(C_LOG_ERROR, "failed to enable keyboard");
+    return -1;
+  }
+
+  return 0;
+}
+
+int vt_switch_to(int fd, int vt) {
+  if (vt < 1 || vt > MAX_NR_CONSOLES) {
+    c_log_errno(C_LOG_ERROR, "specifed vt number is too big (not in range 1 to %d)", MAX_NR_CONSOLES);
+    return -1;
+  }
+
+  if (ioctl(fd, VT_ACTIVATE, vt) < 0) {
+    c_log_errno(C_LOG_ERROR, "failed to VT_ACTIVATE");
     return -1;
   }
 

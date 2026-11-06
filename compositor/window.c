@@ -76,11 +76,14 @@ struct c_wl_surface *surface_hit_test(struct c_window *window,
     double sx = px - offset_x + surf_x;
     double sy = py - offset_y + surf_y;
 
-    struct c_wl_region *input = &surface->active.input;
-    if (input->width >= 0 &&
-        !CURSOR_INSIDE(sx, sy, input->x, input->y, input->width, input->height))
-      return NULL;
+    for (size_t i = 0; i < surface->active.input_count; i++) {
+      struct c_wl_region_rect r = surface->active.input[i];
+      if (CURSOR_INSIDE(sx, sy, r.x, r.y, r.width, r.height)) goto hit;
+    }
 
+    return NULL;
+
+hit:
     *x = sx;
     *y = sy;
 
@@ -202,7 +205,6 @@ void c_window_activate(struct c_window *window) {
   int serial = c_wl_serial();
   xdg_surface->configure = serial;
 
-  xdg_toplevel_configure_bounds(window->conn, xdg_surface->toplevel.obj->id, width, height);
   xdg_toplevel_configure(window->conn, xdg_surface->toplevel.obj->id, width, height, &arr);
   xdg_surface_configure(window->conn, xdg_surface->obj->id, serial);
 

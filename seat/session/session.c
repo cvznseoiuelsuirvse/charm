@@ -9,13 +9,18 @@
 #include "util/event_loop.h"
 #include "util/log.h"
 
+static struct c_seat_listener seat_listener;
 
 static void seat_enable_cb(struct c_seat *seat, void *userdata) {
-  ((struct c_session *)userdata)->active = 1;
+  struct c_session *session = userdata;
+  session->active = 1;
+  if (session->cb.enable) session->cb.enable(session, session->cb.userdata);
 }
 
 static void seat_disable_cb(struct c_seat *seat, void *userdata) {
-  ((struct c_session *)userdata)->active = 0;
+  struct c_session *session = userdata;
+  session->active = 0;
+  if (session->cb.disable) session->cb.disable(session, session->cb.userdata);
 }
 
 C_EVENT_CALLBACK seat_event_cb(struct c_event_loop *loop, int fd, void *userdata) {
@@ -95,11 +100,10 @@ struct c_session *c_session_init(struct c_event_loop *loop, struct c_input_confi
     return NULL;
   }
 
-  struct c_seat_listener seat_listener = {
-    .seat_enable = seat_enable_cb,
-    .seat_disable = seat_disable_cb,
-  };
+  seat_listener.seat_enable = seat_enable_cb;
+  seat_listener.seat_disable = seat_disable_cb;
 
+  backend->loop = loop;
   backend->devices = c_list_new();
   backend->seat = c_seat_open(&seat_listener, backend);
   if (!backend->seat) goto error;

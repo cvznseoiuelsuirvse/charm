@@ -226,6 +226,7 @@ int xdg_surface_get_toplevel(struct c_wl_connection *conn, union c_wl_arg *args)
       c_wl_object_add(conn, xdg_toplevel_id, self->version,
                       c_wl_interface_get("xdg_toplevel"), xdg_surface);
 
+
   return 0;
 }
 
@@ -272,7 +273,9 @@ int xdg_toplevel_set_max_size(struct c_wl_connection *conn, union c_wl_arg *args
   return 0;
 }
 
-int xdg_toplevel_set_parent(struct c_wl_connection *conn, union c_wl_arg *args) {
+int xdg_toplevel_set_parent(struct c_wl_connection *conn, union c_wl_arg *args) { return 0; }
+
+int _xdg_toplevel_set_parent(struct c_wl_connection *conn, union c_wl_arg *args) {
   struct c_wl_object *self = c_wl_self(conn, args);
 
   struct c_xdg_surface *xdg_surface = self->data;
@@ -445,7 +448,13 @@ int xdg_popup_reposition(struct c_wl_connection *conn, c_wl_args args) {
 
   c_wl_uint token = args[2].u;
 
-  memcpy(&xdg_surface->popup, xdg_positioner, sizeof(*xdg_positioner));
+
+  if (xdg_surface->popup.positioner)
+    c_unref(xdg_surface->popup.positioner);
+
+  xdg_surface->popup.positioner = xdg_positioner;
+  c_ref(xdg_surface->popup.positioner);
+
   calc_popup_coords(xdg_surface, &xdg_surface->popup.x, &xdg_surface->popup.y);
 
   xdg_popup_repositioned(conn, self->id, token);

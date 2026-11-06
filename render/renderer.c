@@ -29,6 +29,20 @@ static struct wl_shm_pool shm_pool;
 static struct zwp_linux_dmabuf_v1 linux_dmabuf;
 static struct zwp_linux_buffer_params_v1 linux_dmabuf_params;
 
+static int update_raw(struct c_renderer *render, struct c_rawbuf *shm) {
+	if (c_gles_texture_damage(render->gl, shm) == -1) {
+    c_log(C_LOG_ERROR, "failed to damage texture");
+    return -1;
+  }
+
+	char *format_name = drmGetFormatName(shm->format);
+  c_log(C_LOG_DEBUG, "updated SHM %p: %dx%d %s (0x%08"PRIx32")",
+        shm, shm->width, shm->height, format_name, shm->format);
+
+  free(format_name);
+	return 0;
+}
+
 static int import_raw(struct c_renderer *render, struct c_rawbuf *shm) {
 	if (c_gles_texture_from_raw(render->gl, shm) == -1) {
     c_log(C_LOG_ERROR, "failed to create a texture from shm");
@@ -134,12 +148,15 @@ static struct c_gles_texture *ensure_imported(struct c_renderer *render, void *b
 
 	} else if (buf_type == C_BUFFER_RAW) {
     struct c_rawbuf *buf = buffer;
+
 		if (!buf->texture || buf->dirty) {
-      int no_tex = !buf->texture;
-			if (import_raw(render, buf) < 0) return NULL;
-      buf->dirty = 0;
-      if (no_tex)
+      if (!buf->texture) {
+        if (import_raw(render, buf) < 0) return NULL;
         c_defer(buf, defer_shm);
+      } else {
+        if (update_raw(render, buf) < 0) return NULL;
+      }
+      buf->dirty = 0;
     }
 		return buf->texture;
 	}
@@ -176,9 +193,13 @@ static int create_format_table(struct c_renderer *render) {
 static void *on_wl_shm_bind(struct c_wl_connection *conn, struct c_wl_object *wl_shm, void *userdata) {
   struct c_renderer *render = userdata;
 
+  uint32_t prev = 0;
   for (size_t i = 0; i < render->format_table_entries; i++) {
     enum wl_shm_format_enum wl_format = drm_fmt_to_wl_shm_fmt(render->formats[i].drm_format);
+    if (wl_format == prev) continue;
+
     wl_shm_format(conn, wl_shm->id, wl_format);
+    prev = wl_format;
   }
 
   return NULL;

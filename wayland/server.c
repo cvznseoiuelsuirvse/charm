@@ -470,7 +470,7 @@ struct c_wl_object *c_wl_object_add(struct c_wl_connection *conn, c_wl_new_id id
 
   new_object.id = id;
   c_log(C_LOG_DEBUG, "add %s#%lu", interface->name, id);
-  return c_map_set(conn->objects, id, &new_object, sizeof(struct c_wl_object));
+  return c_map_set(conn->objects, id, &new_object, sizeof(new_object));
 }
 
 inline struct c_wl_object *c_wl_object_get(struct c_wl_connection *conn, c_wl_object_id id) {

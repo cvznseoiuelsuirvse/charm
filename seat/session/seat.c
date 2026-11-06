@@ -13,7 +13,6 @@ struct c_seat {
 extern const struct c_seat_impl diazepam_impl;
 extern const struct c_seat_impl libseat_impl;
 
-
 struct c_seat *c_seat_open(struct c_seat_listener *listener, void *listener_data) {
   struct c_seat *seat = calloc(1, sizeof(*seat));
   if (!seat) {
@@ -28,7 +27,10 @@ struct c_seat *c_seat_open(struct c_seat_listener *listener, void *listener_data
     } else if (STREQ("diazepam", backend_type)) {
       seat->impl = &diazepam_impl;
     } else {
-      c_log(C_LOG_WARNING, "invalid CUTS_SEAT_BACKEND value '%s', expected 'diazepam' or 'seatd'. defaulting to 'seatd'", backend_type);
+      c_log(C_LOG_WARNING,
+            "invalid CUTS_SEAT_BACKEND value '%s', expected 'diazepam' or "
+            "'seatd'. falling back to 'seatd'",
+            backend_type);
       seat->impl = &libseat_impl;
     }
     c_log(C_LOG_INFO, "using '%s' seat backend", backend_type);
@@ -65,4 +67,8 @@ int c_seat_close_device(struct c_seat *seat, int id) {
 
 int c_seat_get_fd(struct c_seat *seat) {
   return seat->impl->get_fd(seat->backend);
+}
+
+int c_seat_switch_vt(struct c_seat *seat, int vt) {
+  return seat->impl->switch_vt(seat->backend, vt);
 }

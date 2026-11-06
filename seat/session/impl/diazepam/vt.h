@@ -9,5 +9,6 @@ int vt_set_keyboard(int fd, int enable);
 int vt_get_current_num();
 int vt_acquire(int fd);
 int vt_release(int fd);
+int vt_switch_to(int fd, int vt);
 
 #endif

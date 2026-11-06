@@ -33,13 +33,11 @@ struct c_gles {
 
 struct c_gles *c_gles_init();
 void c_gles_free(struct c_gles *gl);
+
 int c_gles_texture_from_dma(struct c_gles *gl, struct c_dmabuf *buf);
 int c_gles_texture_from_raw(struct c_gles *gl, struct c_rawbuf *buf);
-void c_gles_add_solid(struct c_gles *gl, struct c_output *output,
-                     struct c_renderer_quad *quad);
-
-void c_gles_add_texture(struct c_gles *gl, struct c_output *output,
-                     struct c_renderer_quad *quad,
-                     struct c_gles_texture *texture);
+int c_gles_texture_damage(struct c_gles *gl, struct c_rawbuf *buf);
+void c_gles_add_solid(struct c_gles *gl, struct c_output *output, struct c_renderer_quad *quad);
+void c_gles_add_texture(struct c_gles *gl, struct c_output *output, struct c_renderer_quad *quad, struct c_gles_texture *texture);
 
 #endif

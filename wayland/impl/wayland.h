@@ -22,10 +22,14 @@ enum c_wl_surface_state_commited {
   C_WL_SURFACE_STATE_TRANSFORM = 1 << 5,
 };
 
-struct c_wl_region {
-  C_WL_BASE;
+struct c_wl_region_rect {
 	c_wl_int width,  x;
 	c_wl_int height, y;
+};
+
+struct c_wl_region {
+  C_WL_BASE;
+  c_list *rects;
 };
 
 struct c_wl_output {
@@ -54,7 +58,8 @@ struct c_wl_surface_state {
   c_wl_int scale;
   enum wl_output_transform_enum transform;
 
-  struct c_wl_region    damage, input, opaque;
+  struct c_wl_region_rect damage[16], input[16], opaque[16];
+  size_t damage_count, input_count, opaque_count;
   struct c_wl_buffer   *buffer;
 };
 

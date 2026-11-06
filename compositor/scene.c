@@ -1,5 +1,4 @@
 #include <stdlib.h>
-#include <math.h>
 
 #include "render/renderer.h"
 #include "compositor/window.h"
@@ -150,26 +149,24 @@ static void collect_window_tree(struct c_window *window, struct c_wl_surface *su
     double g_x = surface->xdg_surface->active.geo.x;
     double g_y = surface->xdg_surface->active.geo.y;
 
-    double buf_aspect = s_w / s_h;
-    double geo_aspect = g_w / g_h;
-    if (fabs(buf_aspect - geo_aspect) / geo_aspect > 0.01)
-      g_w = g_h * buf_aspect;
-
     matrix3_translate(q.transform, g_x / S_w, g_y / S_h);
     matrix3_scale(q.transform, g_w / S_w, g_h / S_h);
 
     S_x = g_x;
     S_y = g_y;
-    S_w = g_w;
-    S_h = g_h;
+
+    if (g_w > 0 && g_h > 0) {
+      S_w = g_w;
+      S_h = g_h;
+    }
   }
 
   q.width = S_w * scale;
   q.height = S_h * scale;
 
-  c_log(C_LOG_DEBUG, "surface#%d (%d)", surface->obj->id, surface->role);
-  if (surface->subsurface)
-    c_log(C_LOG_DEBUG, "  sync=%d", surface->subsurface->sync);
+  c_log(C_LOG_DEBUG, "parent=%d surface#%d (%d) w:%d h:%d x:%f y:%f", window ? 1 : 0, surface->obj->id,
+        surface->role, q.width, q.height, q.x, q.y);
+
   c_list_push(quads, &q, sizeof(q));
 
   if (surface->children) {

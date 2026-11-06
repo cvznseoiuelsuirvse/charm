@@ -2,7 +2,6 @@
 .cache/
 build/
 wayland/proto/
-.clangd
 *.sh
 *.log*
 config.h

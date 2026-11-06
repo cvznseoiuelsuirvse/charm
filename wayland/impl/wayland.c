@@ -19,16 +19,17 @@
 #include "util/helpers.h"
 #include "render/types.h"
 
-static void damage_surface(struct c_wl_surface *surface, c_wl_args args) {
-  c_wl_int x =      args[1].i;
-  c_wl_int y =      args[2].i;
-  c_wl_int width =  args[3].i;
-  c_wl_int height = args[4].i;
+static int damage_surface(struct c_wl_surface *surface, c_wl_args args) {
+  if (surface->pending.damage_count >= LENGTH(surface->pending.damage)) return 1;
+  struct c_wl_region_rect *rect = &surface->pending.damage[surface->pending.damage_count++];
 
-  surface->pending.damage.x = x;
-  surface->pending.damage.y = y;
-  surface->pending.damage.width = width;
-  surface->pending.damage.height = height;
+  rect->x      = args[1].i;
+  rect->y      = args[2].i;
+  rect->width  = args[3].i;
+  rect->height = args[4].i;
+
+  surface->pending.commited |= C_WL_SURFACE_STATE_DAMAGE;
+  return 0;
 }
 
 static void defer_pool(void *data) {
@@ -49,19 +50,24 @@ int c_wl_surface_state_apply(struct c_wl_surface *surface) {
   struct c_wl_surface_state *a = &surface->active;
 
   if (p->commited & C_WL_SURFACE_STATE_DAMAGE) {
-    a->damage = p->damage;
+    memcpy(a->damage, p->damage, sizeof(a->damage));
+    a->damage_count = p->damage_count;
+    p->damage_count = 0;
     p->commited &= ~C_WL_SURFACE_STATE_DAMAGE;
   };
 
   if (p->commited & C_WL_SURFACE_STATE_INPUT) {
-    a->input = p->input;
+    memcpy(a->input, p->input, sizeof(a->input));
+    a->input_count = p->input_count;
     p->commited &= ~C_WL_SURFACE_STATE_INPUT;
   };
 
   if (p->commited & C_WL_SURFACE_STATE_OPAQUE) {
-    a->opaque = p->opaque;
+    memcpy(a->input, p->input, sizeof(a->input));
+    a->opaque_count = p->opaque_count;
     p->commited &= ~C_WL_SURFACE_STATE_OPAQUE;
   };
+
   if (p->commited & C_WL_SURFACE_STATE_SCALE) {
     a->scale = p->scale;
     p->commited &= ~C_WL_SURFACE_STATE_SCALE;
@@ -284,57 +290,81 @@ int wl_compositor_create_region(struct c_wl_connection *conn, c_wl_args args) {
   struct c_wl_object *wl_region;
   C_WL_CHECK_IF_NOT_REGISTERED(wl_region_id, wl_region);
 
-  struct c_wl_region *c_wl_region = c_malloc(sizeof(struct c_wl_region));
-  if (!c_wl_region) {
+  struct c_wl_region *region = c_malloc(sizeof(struct c_wl_region));
+  if (!region) {
     c_log(C_LOG_ERROR, "calloc failed");
     c_wl_error_set_and_return(args[0].o, WL_DISPLAY_ERROR_IMPLEMENTATION, "calloc failed");
   }
 
-  c_wl_object_add(conn, wl_region_id, self->version, c_wl_interface_get("wl_region"), c_wl_region);
+  c_wl_object_add(conn, wl_region_id, self->version, c_wl_interface_get("wl_region"), region);
+  region->rects = c_list_new();
   return 0;
 }
 
 int wl_region_add(struct c_wl_connection *conn, c_wl_args args) {
-  c_wl_object_id wl_region_id = args[0].u;
-  struct c_wl_region *c_wl_region = c_wl_object_get(conn, wl_region_id)->data;;
+  struct c_wl_object *self = c_wl_self(conn, args);
+  struct c_wl_region *region = self->data;
 
-  c_wl_int x =      args[1].i;
-  c_wl_int y =      args[2].i;
-  c_wl_int width =  args[3].i;
-  c_wl_int height = args[4].i;
+  struct c_wl_region_rect rect = {
+    .x =      args[1].i,
+    .y =      args[2].i,
+    .width =  args[3].i,
+    .height = args[4].i,
+  };
 
-  c_wl_region->x = x;
-  c_wl_region->y = y;
-  c_wl_region->width = width;
-  c_wl_region->height = height;
+  c_list_push(region->rects, &rect, sizeof(rect));
+
+  return 0;
+}
+
+int wl_region_subtract(struct c_wl_connection *conn, c_wl_args args) {
+  struct c_wl_object *self = c_wl_self(conn, args);
+  struct c_wl_region *region = self->data;
+
+  c_wl_int x = args[1].i;
+  c_wl_int y = args[2].i;
+  c_wl_int w = args[3].i;
+  c_wl_int h = args[4].i;
+
+  struct c_wl_region_rect *r;
+  c_list_for_each(region->rects, r) {
+    if (x == r->x && y == r->y && w == r->width && h == r->height) {
+      c_list_remove(&region->rects, r);
+    }
+  }
 
   return 0;
 }
 
 int wl_region_destroy(struct c_wl_connection *conn, c_wl_args args) {
-  c_wl_object_id wl_region_id = args[0].u;
-  c_wl_object_del(conn, wl_region_id);
+  struct c_wl_object *self = c_wl_self(conn, args);
+  struct c_wl_region *region = self->data;
+  c_list_destroy(region->rects);
+  c_wl_object_del(conn, self->id);
   return 0;
 }
 
 int wl_surface_damage(struct c_wl_connection *conn, c_wl_args args) {
-  c_wl_object_id wl_surface_id = args[0].u;
-  struct c_wl_surface *surface = c_wl_object_get(conn, wl_surface_id)->data;;
+  struct c_wl_object *self = c_wl_self(conn, args);
+  struct c_wl_surface *surface = self->data;
 
-  damage_surface(surface, args);
+  if (damage_surface(surface, args)) {
+    c_wl_error_set_and_return(self->id, WL_DISPLAY_ERROR_NO_MEMORY, "too many damage rectangles (max 16)");
+  }
 
   return 0;
 }
 
 int wl_surface_damage_buffer(struct c_wl_connection *conn, c_wl_args args) {
-    c_wl_object_id wl_surface_id = args[0].u;
-  struct c_wl_surface *surface = c_wl_object_get(conn, wl_surface_id)->data;
+  struct c_wl_object *self = c_wl_self(conn, args);
+  struct c_wl_surface *surface = self->data;
 
-  damage_surface(surface, args);
+  if (damage_surface(surface, args)) {
+    c_wl_error_set_and_return(self->id, WL_DISPLAY_ERROR_NO_MEMORY, "too many damage rectangles (max 16)");
+  }
 
   return 0;
 }
-
 
 int wl_surface_frame(struct c_wl_connection *conn, c_wl_args args) {
   struct c_wl_object *self = c_wl_self(conn, args);
@@ -417,45 +447,73 @@ int wl_surface_destroy(struct c_wl_connection *conn, c_wl_args args) {
   return 0;
 }
 
-int wl_surface_set_opaque_region(struct c_wl_connection *conn, c_wl_args args) {
-  c_wl_object_id wl_surface_id = args[0].o;
-  struct c_wl_surface *surface = c_wl_object_get(conn, wl_surface_id)->data;
+static int surface_set_region(struct c_wl_surface *surface, struct c_wl_region *region, int is_input) {
+  struct c_wl_region_rect *pending;
+  enum c_wl_surface_state_commited commited;
+  size_t *count;
 
-  c_wl_object_id wl_region_id = args[1].o;
-  if (wl_region_id == 0) {
-    memset(&surface->pending.opaque, 0, sizeof(surface->pending.opaque));
-    surface->pending.commited |= C_WL_SURFACE_STATE_OPAQUE;
+  if (is_input) {
+    pending = surface->pending.input;
+    commited = C_WL_SURFACE_STATE_INPUT;
+    count = &surface->pending.input_count;
+  } else {
+    pending = surface->pending.opaque;
+    commited = C_WL_SURFACE_STATE_OPAQUE;
+    count = &surface->pending.opaque_count;
+  }
+
+  if (!region) {
+    *count = 0;
+    surface->pending.commited |= commited;
     return 0;
   }
 
-  struct c_wl_object *c_wl_region;
-  C_WL_CHECK_IF_REGISTERED(wl_region_id, c_wl_region);
+  if (region->rects->size >
+      LENGTH(surface->pending.opaque)) { // doesn't matter .opaque or .input
+                                         // since both are the same length
+    c_wl_error_set_and_return(surface->obj->id, WL_DISPLAY_ERROR_NO_MEMORY, "too many regions (max 16)");
+  }
 
-  struct c_wl_region *region = c_wl_region->data;
-  memcpy(&surface->pending.opaque, region, sizeof(surface->pending.opaque));
-  surface->pending.commited |= C_WL_SURFACE_STATE_OPAQUE;
+  struct c_wl_region_rect *r;
+  size_t i = 0;
+  c_list_for_each(region->rects, r) {
+    memcpy(pending + i++, r, sizeof(*r));
+  }
+
+  *count = i;
+  c_log_value(*count, "%d");
+  surface->pending.commited |= commited;
   return 0;
 }
 
-int wl_surface_set_input_region(struct c_wl_connection *conn, c_wl_args args) {
-  c_wl_object_id wl_surface_id = args[0].o;
-  struct c_wl_surface *surface = c_wl_object_get(conn, wl_surface_id)->data;
-
+int wl_surface_set_opaque_region(struct c_wl_connection *conn, c_wl_args args) {
+  struct c_wl_object *self = c_wl_self(conn, args);
+  struct c_wl_surface *surface = self->data;
+  struct c_wl_region *region = NULL;
   c_wl_object_id wl_region_id = args[1].o;
-  if (wl_region_id == 0) {
-    surface->pending.input.x     = surface->pending.input.y = 0;
-    surface->pending.input.width = surface->pending.input.height = -1;
-    surface->pending.commited |= C_WL_SURFACE_STATE_INPUT;
-    return 0;
+
+  if (wl_region_id) {
+    struct c_wl_object *c_wl_region;
+    C_WL_CHECK_IF_REGISTERED(wl_region_id, c_wl_region);
+    region = c_wl_region->data;
   }
 
-  struct c_wl_object *c_wl_region;
-  C_WL_CHECK_IF_REGISTERED(wl_region_id, c_wl_region);
+  return surface_set_region(surface, region, 0);
+}
 
-  struct c_wl_region *region = c_wl_region->data;
-  memcpy(&surface->pending.input, region, sizeof(surface->pending.input));
-  surface->pending.commited |= C_WL_SURFACE_STATE_INPUT;
-  return 0;
+int wl_surface_set_input_region(struct c_wl_connection *conn, c_wl_args args) {
+  struct c_wl_object *self = c_wl_self(conn, args);
+  struct c_wl_surface *surface = self->data;
+  struct c_wl_region *region = NULL;
+  c_wl_object_id wl_region_id = args[1].o;
+
+  if (wl_region_id) {
+    struct c_wl_object *c_wl_region;
+    C_WL_CHECK_IF_REGISTERED(wl_region_id, c_wl_region);
+    region = c_wl_region->data;
+  }
+
+  return surface_set_region(surface, region, 1);
 }
 
 int wl_surface_attach(struct c_wl_connection *conn, c_wl_args args) {
@@ -526,8 +584,8 @@ int wl_compositor_create_surface(struct c_wl_connection *conn, c_wl_args args) {
   surface->pending.transform = WL_OUTPUT_TRANSFORM_NORMAL;
   surface->pending.commited |= C_WL_SURFACE_STATE_TRANSFORM;
 
-  surface->pending.input.width = -1;
-  surface->pending.input.height = -1;
+  // surface->pending.input.width = -1;
+  // surface->pending.input.height = -1;
   surface->pending.commited |= C_WL_SURFACE_STATE_INPUT;
   return 0;
 }

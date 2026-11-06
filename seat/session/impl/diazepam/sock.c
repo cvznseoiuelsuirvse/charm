@@ -8,24 +8,47 @@
 #include <unistd.h>
 
 #include "sock.h"
+#include "util/log.h"
+
+static const char *op_to_string(int op) {
+  switch (op) {
+  case DIAZEPAM_MSG_ACK:
+    return "DIAZEPAM_MSG_ACK";
+  case DIAZEPAM_MSG_OPEN_SEAT:
+    return "DIAZEPAM_MSG_OPEN_SEAT";
+  case DIAZEPAM_MSG_CLOSE_SEAT:
+    return "DIAZEPAM_MSG_CLOSE_SEAT";
+  case DIAZEPAM_MSG_OPEN_DEVICE:
+    return "DIAZEPAM_MSG_OPEN_DEVICE";
+  case DIAZEPAM_MSG_CLOSE_DEVICE:
+    return "DIAZEPAM_MSG_CLOSE_DEVICE";
+  case DIAZEPAM_MSG_ENABLE_SEAT:
+    return "DIAZEPAM_MSG_ENABLE_SEAT";
+  case DIAZEPAM_MSG_DISABLE_SEAT:
+    return "DIAZEPAM_MSG_DISABLE_SEAT";
+  case DIAZEPAM_MSG_SWITCH_TO:
+    return "DIAZEPAM_MSG_SWITCH_TO";
+  case DIAZEPAM_MSG_ERROR:
+    return "DIAZEPAM_MSG_ERROR";
+  default:
+    return "UNKNOWN";
+  }
+}
 
 
-int seat_send(int fd, struct diazepam_msg_params *params) {
-  struct diazepam_msg_header header = params->header;
+int sock_send(int fd, struct diazepam_msg *msg) {
+  struct diazepam_msg_header header = msg->header;
   size_t buffer_size = DIAZEPAM_HEADER_SIZE + header.body_size;
-  uint8_t buffer[buffer_size];
+  c_log(C_LOG_DEBUG, "-> %s", op_to_string(msg->header.op));
 
-  memcpy(buffer, &header, DIAZEPAM_HEADER_SIZE);
-  memcpy(buffer + DIAZEPAM_HEADER_SIZE, params->body, header.body_size);
-
-  if (params->fd > 0) {
+  if (msg->fd > 0) {
     struct msghdr m;
     char cmsg[CMSG_SPACE(sizeof(int))];
 
     memset(cmsg, 0, CMSG_SPACE(sizeof(int)));
     memset(&m, 0, sizeof(struct msghdr));
 
-    struct iovec e = {buffer, buffer_size};
+    struct iovec e = {msg, buffer_size};
     m.msg_iov = &e;
     m.msg_iovlen = 1;
     m.msg_control = cmsg;
@@ -34,23 +57,21 @@ int seat_send(int fd, struct diazepam_msg_params *params) {
     struct cmsghdr *c = CMSG_FIRSTHDR(&m);
     c->cmsg_level = SOL_SOCKET;
     c->cmsg_type = SCM_RIGHTS;
-    c->cmsg_len = CMSG_LEN(sizeof(params->fd));
-    *(int *)CMSG_DATA(c) = params->fd;
+    c->cmsg_len = CMSG_LEN(sizeof(msg->fd));
+    *(int *)CMSG_DATA(c) = msg->fd;
 
     return sendmsg(fd, &m, MSG_NOSIGNAL);
   }
 
-  return send(fd, buffer, buffer_size, MSG_NOSIGNAL);
+  return send(fd, msg, buffer_size, MSG_NOSIGNAL);
 }
 
-int seat_recv(int fd, struct diazepam_msg_params *params) {
+int sock_recv(int fd, struct diazepam_msg *msg) {
   char cmsg[CMSG_SPACE(sizeof(int))];
 
-  char buffer[sizeof(params->body)];
-
   struct iovec e[1];
-  e[0].iov_base = buffer;
-  e[0].iov_len = sizeof(buffer);
+  e[0].iov_base = msg;
+  e[0].iov_len = sizeof(*msg);
 
   struct msghdr m = {0};
   m.msg_iov = e; 
@@ -63,28 +84,45 @@ int seat_recv(int fd, struct diazepam_msg_params *params) {
 
   struct cmsghdr *c = CMSG_FIRSTHDR(&m);
   if (c != NULL){
-    params->fd = *(int *)CMSG_DATA(c);
+    msg->fd = *(int *)CMSG_DATA(c);
   }
 
-  memcpy(&params->header, buffer, DIAZEPAM_HEADER_SIZE);
-  assert(params->header.body_size <= sizeof(params->body));
-
-  memcpy(params->body, buffer + DIAZEPAM_HEADER_SIZE, params->header.body_size);
+  assert(msg->header.body_size <= sizeof(msg->body));
+  c_log(C_LOG_DEBUG, "<- %s", op_to_string(msg->header.op));
   return n;
   
 }
 
-int seat_send_error(int fd, const char *fmt, ...) {
+int sock_send_error(int fd, const char *fmt, ...) {
   int ret = 0;
   va_list args;
   va_start(args, fmt);
 
-  struct diazepam_msg_params params = {0};
-  params.header.op = DIAZEPAM_MSG_ERROR;
-  vsnprintf(params.body, sizeof(params.body), fmt, args);
-  params.header.body_size = strlen(params.body);
+  struct diazepam_msg msg = {0};
+  msg.header.op = DIAZEPAM_MSG_ERROR;
+  vsnprintf(msg.body, sizeof(msg.body), fmt, args);
+  msg.header.body_size = strlen(msg.body);
 
-  ret = seat_send(fd, &params);
+  ret = sock_send(fd, &msg);
 
   return ret;
+}
+
+int sock_send_recv(int fd, struct diazepam_msg *msg, struct diazepam_msg *resp) {
+  if (sock_send(fd, msg) < 0) {
+    c_log_errno(C_LOG_ERROR, "failed to send %s message", op_to_string(msg->header.op));
+    return -1;
+  }
+
+  if (sock_recv(fd, resp) < 0) {
+    c_log_errno(C_LOG_ERROR, "failed to receive message");
+    return -1;
+  }
+
+  if (resp->header.op == DIAZEPAM_MSG_ERROR) {
+    c_log(C_LOG_ERROR, "%s error: %s", op_to_string(msg->header.op), resp->body);
+    return -1;
+  }
+
+  return 0;
 }

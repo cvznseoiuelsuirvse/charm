@@ -16,6 +16,7 @@ struct c_seat_impl {
 	int  (*open_device)(void *backend, const char *path, int *fd);
 	int  (*close_device)(void *backend, int fd);
 	int  (*get_fd)(void *backend);
+  int  (*switch_vt)(void *backend, int vt);
 };
 
 struct c_seat *c_seat_open(struct c_seat_listener *listener, void *userdata);
@@ -24,5 +25,6 @@ int c_seat_dispatch(struct c_seat *seat);
 int c_seat_open_device(struct c_seat *seat, const char *path, int *fd);
 int c_seat_close_device(struct c_seat *seat, int fd);
 int c_seat_get_fd(struct c_seat *seat);
+int c_seat_switch_vt(struct c_seat *seat, int vt);
 
 #endif

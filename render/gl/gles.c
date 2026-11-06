@@ -181,7 +181,11 @@ static void create_verts(uint32_t width, uint32_t height, double x, double y,
 }
 
 int c_gles_texture_from_raw(struct c_gles *gl, struct c_rawbuf *buf) {
-  struct c_gles_texture *texture;
+  if (buf->texture) {
+    c_log(C_LOG_ERROR, "provided buffer already has a texture attached");
+    return -1;
+  }
+
   GLenum internal_format, format, type;
   if (drm_fmt_to_gl_fmt(buf->format, &internal_format, &format, &type,
                         gl->ext_support.EXT_texture_format_BGRA8888) == -1) {
@@ -192,37 +196,59 @@ int c_gles_texture_from_raw(struct c_gles *gl, struct c_rawbuf *buf) {
     type = GL_UNSIGNED_BYTE;
   }
 
-  if (!buf->texture) {
-    texture = calloc(1, sizeof(*texture));
-    if (!texture) {
-      c_log_errno(C_LOG_ERROR, "failed to allocate c_gles_texture");
-      return -1;
-    }
-
-    buf->texture = texture;
-    texture->target = GL_TEXTURE_2D;
-
-    glGenTextures(1, &texture->texture);
-    glBindTexture(texture->target, texture->texture);
-
-    glTexParameteri(texture->target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(texture->target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, buf->stride / 4);
-
-    glTexImage2D(texture->target, 0, internal_format, buf->width, buf->height, 0,
-                 format, type, buf->base_ptr + buf->offset);
-
-
-  } else {
-    texture = buf->texture;
-    glBindTexture(texture->target, texture->texture);
-    glTexSubImage2D(texture->target, 0, 0, 0, buf->width, buf->height, format, type, buf->base_ptr + buf->offset);
+  struct c_gles_texture *texture = calloc(1, sizeof(*texture));
+  if (!texture) {
+    c_log_errno(C_LOG_ERROR, "failed to allocate c_gles_texture");
+    return -1;
   }
+
+  buf->texture = texture;
+  texture->target = GL_TEXTURE_2D;
+
+  glGenTextures(1, &texture->texture);
+  glBindTexture(texture->target, texture->texture);
+
+  glTexParameteri(texture->target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(texture->target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, buf->stride / 4);
+
+  glTexImage2D(texture->target, 0, internal_format, buf->width, buf->height, 0,
+               format, type, buf->base_ptr + buf->offset);
+
 
   glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
   glBindTexture(texture->target, 0);
 
+  return 0;
+}
+
+int c_gles_texture_damage(struct c_gles *gl, struct c_rawbuf *buf) {
+  if (!buf->texture) {
+    c_log(C_LOG_ERROR, "can't damage texture. buffer has no texture attached");
+    return -1;
+  }
+
+  struct c_gles_texture *texture = buf->texture;
+
+  GLenum internal_format, format, type;
+  if (drm_fmt_to_gl_fmt(buf->format, &internal_format, &format, &type,
+                        gl->ext_support.EXT_texture_format_BGRA8888) == -1) {
+    c_log(C_LOG_WARNING, "unable to find corresponding GL formats for the DRM format 0x%"PRIX32);
+    c_log(C_LOG_WARNING, "using default values");
+    internal_format = GL_RGBA;
+    format = GL_RGBA;
+    type = GL_UNSIGNED_BYTE;
+  }
+
+  glBindTexture(texture->target, texture->texture);
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, buf->stride / 4);
+
+  // FIXME: implement proper damaging
+  glTexSubImage2D(texture->target, 0, 0, 0, buf->width, buf->height, format, type, buf->base_ptr + buf->offset);
+
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+  glBindTexture(texture->target, 0);
   return 0;
 }
 

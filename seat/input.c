@@ -162,13 +162,13 @@ static void handle_event_keyboard(struct c_input *input,
 	keyboard_event.mods_locked    = xkb_state_serialize_mods(state, XKB_STATE_MODS_LOCKED);
   keyboard_event.group = xkb_state_serialize_layout(state, XKB_STATE_LAYOUT_EFFECTIVE);
 
+
   xkb_keysym_t keysym = xkb_state_key_get_one_sym(state, keyboard_event.key + 8);
   xkb_mod_mask_t mod_mask = xkb_state_serialize_mods(state, XKB_STATE_MODS_EFFECTIVE);
-  char buffer[64] = {0};
-  xkb_keysym_get_name(keysym, buffer, 64);
+  char b[64] = {0};
+  xkb_keysym_get_name(keysym, b, sizeof(b));
 
   input->state.mod_mask = mod_mask;
-
   if (keyboard_event.pressed == 1) {
     struct __input_combo_listener *cl;
     c_list_for_each(input->combo_cb, cl) {
@@ -178,7 +178,6 @@ static void handle_event_keyboard(struct c_input *input,
       }
     }
   }
-
   c_callback_notify_all(input->event_cb, c_input_events, keyboard_key, &keyboard_event);
 }
 

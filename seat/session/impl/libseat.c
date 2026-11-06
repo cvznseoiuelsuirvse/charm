@@ -100,6 +100,11 @@ static int _libseat_get_fd(void *backend) {
   return libseat_get_fd(b->libseat);
 }
 
+static int _libseat_switch_vt(void *backend, int vt) {
+  struct libseat_backend *b = backend;
+  return libseat_switch_session(b->libseat, vt);
+}
+
 const struct c_seat_impl libseat_impl = {
   .open = _libseat_open, 
   .close = _libseat_close, 
@@ -107,4 +112,5 @@ const struct c_seat_impl libseat_impl = {
   .close_device = _libseat_device_close, 
   .dispatch = _libseat_dispatch,
   .get_fd = _libseat_get_fd,
+  .switch_vt = _libseat_switch_vt,
 };

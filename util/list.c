@@ -2,11 +2,12 @@
 #include <string.h>
 
 #include "list.h"
+#include "log.h"
 
 c_list *c_list_new() {
   c_list *l = calloc(1, sizeof(*l));
   if (l == NULL) {
-    perror("malloc");
+    c_log_errno(C_LOG_ERROR, "calloc failed");
     return NULL;
   }
   l->size = 0;
@@ -18,7 +19,7 @@ static c_list *c_list_new2(void *data, size_t data_size) {
   if (data_size > 0) {
     l->data = calloc(1, data_size);
     if (!l->data) {
-      perror("malloc");
+      c_log_errno(C_LOG_ERROR, "calloc failed");
       return NULL;
     }
     memcpy(l->data, data, data_size);
@@ -49,7 +50,7 @@ void *c_list_push(c_list *l, void *data, size_t data_size) {
   if (data_size > 0) {
     l->data = calloc(1, data_size);
     if (!l->data) {
-      perror("malloc");
+      c_log_errno(C_LOG_ERROR, "calloc failed");
       return NULL;
     }
     memcpy(l->data, data, data_size);
