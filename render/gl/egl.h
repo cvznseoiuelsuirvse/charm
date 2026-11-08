@@ -37,7 +37,6 @@ void c_egl_free(struct c_egl *egl);
 struct c_format *c_egl_query_formats(struct c_egl *egl, size_t *n_entries);
 EGLImageKHR c_egl_create_image_from_dmabuf(struct c_egl *egl, struct c_dmabuf *dmabuf);
 
-
 EGLSyncKHR c_egl_create_sync(struct c_egl *egl);
 void c_egl_destroy_sync(struct c_egl *egl, EGLSyncKHR sync);
 EGLint c_egl_dup_fence_fd(struct c_egl *egl, EGLSyncKHR sync);

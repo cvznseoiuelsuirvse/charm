@@ -1,8 +1,6 @@
-#include <stdio.h>
-#include <stdint.h>
-#include <string.h>
 #include <fcntl.h>
 #include <time.h>
+#include "util/helpers.h"
 
 void print_buffer(char *buffer, size_t buffer_len, FILE *stream) {
   for (size_t i = 0; i < buffer_len; i++) {
@@ -67,4 +65,12 @@ int64_t now_ms() {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
   return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+int get_rdev(int fd, dev_t *dev_id) {
+	struct stat stat;
+	if (fstat(fd, &stat) != 0) { return -1; }
+
+	*dev_id = stat.st_rdev;
+  return 0;
 }

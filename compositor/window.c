@@ -129,7 +129,7 @@ static void add_states(struct c_window *window, c_wl_enum state[16], size_t *siz
   if (ENUM_FLAG(XDG_TOPLEVEL_STATE_RESIZING) & window->states)
     state[(*size)++] = XDG_TOPLEVEL_STATE_RESIZING;
 
-  if (window->surface->obj->version >= C_XDG_TOPLEVEL_TILED_TOP_SINCE) {
+  if (window->surface->obj->version >= XDG_TOPLEVEL_TILED_TOP_SINCE) {
     if (ENUM_FLAG(XDG_TOPLEVEL_STATE_TILED_TOP) & window->states)
       state[(*size)++] = XDG_TOPLEVEL_STATE_TILED_TOP;
 
@@ -143,7 +143,7 @@ static void add_states(struct c_window *window, c_wl_enum state[16], size_t *siz
       state[(*size)++] = XDG_TOPLEVEL_STATE_TILED_LEFT;
   }
 
-  if (window->surface->obj->version >= C_XDG_TOPLEVEL_CONSTRAINED_TOP_SINCE) {
+  if (window->surface->obj->version >= XDG_TOPLEVEL_CONSTRAINED_TOP_SINCE) {
     if (ENUM_FLAG(XDG_TOPLEVEL_STATE_CONSTRAINED_TOP) & window->states)
       state[(*size)++] = XDG_TOPLEVEL_STATE_CONSTRAINED_TOP;
 
@@ -180,7 +180,8 @@ void c_window_deactivate(struct c_window *window) {
   int serial = c_wl_serial();
   xdg_surface->configure = serial;
 
-  xdg_toplevel_configure_bounds(window->conn, xdg_surface->toplevel.obj->id, width, height);
+  if (xdg_surface->toplevel.obj->version >= XDG_TOPLEVEL_CONFIGURE_BOUNDS_SINCE)
+    xdg_toplevel_configure_bounds(window->conn, xdg_surface->toplevel.obj->id, width, height);
   xdg_toplevel_configure(window->conn, xdg_surface->toplevel.obj->id, width, height, &arr);
   xdg_surface_configure(window->conn, xdg_surface->obj->id, serial);
 

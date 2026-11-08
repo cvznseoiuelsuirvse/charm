@@ -71,6 +71,7 @@ int zwlr_layer_shell_v1_get_layer_surface(struct c_wl_connection *conn, c_wl_arg
   struct c_zwlr_layer_surface *layer_surface = c_malloc(sizeof(*layer_surface));
   layer_surface->surface = surface;
   c_ref(surface);
+  surface->role = C_WL_SURFACE_ROLE_LAYER_SURFACE;
 
   surface->wlr_layer_surface = layer_surface;
   c_ref(layer_surface);

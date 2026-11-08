@@ -11,19 +11,27 @@
 #include "wayland/proto/fractional-scale-v1.h"
 #include "wayland/proto/ext-data-control-v1.h"
 #include "wayland/proto/wlr-layer-shell-unstable-v1.h"
+#include "wayland/proto/ext-image-copy-capture-v1.h"
+#include "wayland/proto/ext-image-capture-source-v1.h"
+#include "wayland/proto/xdg-output-unstable-v1.h"
 
 #include "wayland/display.h"
 #include "wayland/impl/wayland.h"
 #include "wayland/impl/xdg-shell.h"
 #include "wayland/impl/ext-data-control-v1.h"
 #include "wayland/impl/wlr-layer-shell-unstable-v1.h"
+#include "wayland/impl/ext-image-copy-capture-v1.h"
 
 #include "compositor/window.h"
 #include "compositor/surface.h"
 #include "compositor/scene.h"
 
 #include "output/output.h"
+#include "output/drm/util.h"
+
 #include "cursor/cursor.h"
+
+#include "render/renderer.h"
 
 #include "seat/session/session.h"
 
@@ -35,7 +43,7 @@
 
 #include "config.h"
 
-#define MIN_WINDOW_SIZE 2
+#define MIN_WINDOW_SIZE_PX 2
 #define MAX_STDIN_CHARS 128
 
 #define LAYOUT(mon)                                                            \
@@ -161,6 +169,7 @@ struct {
   struct c_wl_display *display;
   struct c_session *session;
   struct c_output_manager *mgr;
+  struct c_renderer *renderer;
   struct c_scene *scene;
 
   struct {
@@ -211,21 +220,26 @@ struct {
   uint32_t fullscreen;
   int    pids[64];
 
-  struct wl_seat                        seat;
-  struct wl_surface                     surface;
-  struct xdg_surface                    xdg_surface;
-  struct xdg_toplevel                   xdg_toplevel;
-  struct wl_data_device                 data_device;
-  struct wl_data_source                 data_source;
-  struct wl_data_offer                  data_offer;
-  struct ext_data_control_manager_v1    data_control_manager;
-  struct ext_data_control_device_v1     data_control_device;
-  struct ext_data_control_offer_v1      data_control_offer;
-  struct zxdg_toplevel_decoration_v1    decor;
-  struct wp_cursor_shape_device_v1      cursor_shape;
-  struct wp_fractional_scale_manager_v1 fraction_scale;
-  struct zwlr_layer_shell_v1            layer_shell;
-  struct zwlr_layer_surface_v1          layer_surface;
+  struct wl_seat                                    seat;
+  struct wl_compositor                              compositor;
+  struct wl_surface                                 surface;
+  struct xdg_surface                                xdg_surface;
+  struct xdg_toplevel                               xdg_toplevel;
+  struct wl_data_device                             data_device;
+  struct wl_data_source                             data_source;
+  struct wl_data_offer                              data_offer;
+  struct ext_data_control_manager_v1                data_control_manager;
+  struct ext_data_control_device_v1                 data_control_device;
+  struct ext_data_control_offer_v1                  data_control_offer;
+  struct zxdg_toplevel_decoration_v1                decor;
+  struct zxdg_output_manager_v1                     xdg_output_mgr;
+  struct wp_cursor_shape_device_v1                  cursor_shape;
+  struct wp_fractional_scale_manager_v1             fraction_scale;
+  struct zwlr_layer_shell_v1                        layer_shell;
+  struct zwlr_layer_surface_v1                      layer_surface;
+  struct ext_image_copy_capture_manager_v1          capture_manager;
+  struct ext_image_copy_capture_session_v1          capture_session;
+  struct ext_output_image_capture_source_manager_v1 capture_source_manager;
 } cuts = {0};
 
 struct tile_layout {
@@ -239,14 +253,6 @@ struct tile_layout {
     uint32_t x, width;
   } stack;
 };
-
-const enum c_scene_layers layer_map[4] = {
-  C_SCENE_LAYER_BACKGROUND,
-  C_SCENE_LAYER_BOTTOM,
-  C_SCENE_LAYER_TOP,
-  C_SCENE_LAYER_OVERLAY,
-};
-
 
 int get_fontpath(const char *font, char *fontpath, size_t size);
 uint32_t utf8_char(const char *s, size_t *i);
@@ -296,6 +302,7 @@ void *on_wl_output_bind(struct c_wl_connection *conn,
 
 WL_LISTENER(on_wl_seat_get_keyboard);
 WL_LISTENER(on_wl_seat_get_pointer);
+WL_LISTENER(on_wl_compositor_surface_create);
 WL_LISTENER(on_wl_surface_commit);
 WL_LISTENER(on_wl_surface_destroy);
 WL_LISTENER(on_xdg_surface_get_toplevel);
@@ -311,6 +318,7 @@ WL_LISTENER(on_wl_data_offer_accept);
 WL_LISTENER(on_wl_data_offer_finish);
 WL_LISTENER(on_wl_data_offer_destroy);
 WL_LISTENER(on_zxdg_toplevel_decoration_v1_set_mode);
+WL_LISTENER(ox_zxdg_output_manager_v1_get_xdg_output);
 WL_LISTENER(on_wl_data_device_start_drag);
 WL_LISTENER(on_wl_data_device_set_selection);
 WL_LISTENER(on_ext_data_control_device_v1_set_selection);
@@ -321,6 +329,7 @@ WL_LISTENER(on_zwlr_layer_shell_v1_get_layer_surface);
 WL_LISTENER(on_zwlr_layer_surface_v1_set_size);
 WL_LISTENER(on_zwlr_layer_surface_v1_set_keyboard_interactivity);
 WL_LISTENER(on_zwlr_layer_surface_v1_destroy);
+WL_LISTENER(on_ext_image_copy_capture_manager_v1_create_session);
 
 void bar_destroy();
 void bar_set_title(const char *title);
@@ -502,8 +511,6 @@ void advertise_selection(struct c_wl_object *data_device) {
                       c_wl_interface_get("wl_data_offer"), data_offer);
   wl_data_device_data_offer(conn, data_device->id, data_offer->obj->id);
 
-  c_log_value(cuts.cb.selection->mimes, "%d");
-  c_log_value(*cuts.cb.selection->mimetypes, "%s");
   for (size_t i = 0; i < cuts.cb.selection->mimes; i++)
     wl_data_offer_offer(conn, data_offer->obj->id, cuts.cb.selection->mimetypes[i]);
 
@@ -698,12 +705,13 @@ void client_unfocus(struct client *client) {
     }
   }
 
-  if (is_client(client, C_SCENE_NODE_WINDOW))
+  if (is_client(client, C_SCENE_NODE_WINDOW)) {
     c_window_unfocus(client->node->data);
-  else
+    client_border_set_color(cuts.focused_client, border_inactive);
+  } else {
     c_surface_leave(wl_surface_from_node(client->node));
+  }
 
-  client_border_set_color(cuts.focused_client, border_inactive);
   cuts.focused_client = NULL;
 }
 
@@ -741,7 +749,6 @@ void client_focus(struct client *client, double hotspot_x, double hotspot_y) {
     c_surface_enter(wl_surface_from_node(client->node), hotspot_x, hotspot_y);
 
   cuts.focused_client = client;
-  c_log(C_LOG_DEBUG, "new focused client %p", client);
 }
 
 void client_change_focus(struct client *client, double hotspot_x, double hotspot_y) {
@@ -752,7 +759,12 @@ void client_change_focus(struct client *client, double hotspot_x, double hotspot
 }
 
 void client_pointer_move(struct client *client, double hotspot_x, double hotspot_y) {
-  c_window_pointer_move(client->node->data, hotspot_x, hotspot_y);
+  if (is_client(client, C_SCENE_NODE_WINDOW))
+    c_window_pointer_move(client->node->data, hotspot_x, hotspot_y);
+  else if (is_client(client, C_SCENE_NODE_SURFACE)) {
+    struct c_scene_surface *surf = client->node->data;
+    c_surface_pointer_move(surf->surface->obj->conn, hotspot_x, hotspot_y);
+  }
 }
 
 void client_button(struct client *client) {}
@@ -761,19 +773,16 @@ void client_key(struct client *client) {}
 void client_close(struct client *client) {
   int is_focused = cuts.focused_client == client;
 
-  if (is_focused)
-    client_unfocus(client);
-
   client_free(client);
   c_list_remove(&cuts.clients, client);
 
   if (is_focused) {
+    cuts.focused_client = NULL;
     struct client *prev = tag_select_client(-1);
 
     if (prev) {
       client_change_focus(prev, pointer_x, pointer_y);
     } else {
-      cuts.focused_client = NULL;
       bar_clear_title();
     }
   }
@@ -958,12 +967,18 @@ void on_mouse_movement(struct c_input_mouse_event *event, void *userdata) {
 
   struct client *c;
   clients_for_each_in_tag(c) {
-    if (!is_client(c, C_SCENE_NODE_WINDOW)) continue;
-
-    struct c_window *window = c->node->data;
-    if (CURSOR_INSIDE(hot_x, hot_y, window->x, window->y, window->width, window->height) && c->node->z >= top) {
-        focused = c;
-        top = c->node->z;
+    if (is_client(c, C_SCENE_NODE_WINDOW)) {
+      struct c_window *window = c->node->data;
+      if (CURSOR_INSIDE(hot_x, hot_y, window->x, window->y, window->width, window->height) && c->node->z >= top) {
+          focused = c;
+          top = c->node->z;
+      }
+    } else if (is_client(c, C_SCENE_NODE_SURFACE)) {
+      struct c_scene_surface *surf = c->node->data;
+      if (CURSOR_INSIDE(hot_x, hot_y, surf->x, surf->y, surf->width, surf->height) && c->node->z >= top) {
+          focused = c;
+          top = c->node->z;
+      }
     }
   }
 
@@ -1044,20 +1059,20 @@ void *on_wl_output_bind(struct c_wl_connection *conn, struct c_wl_object *wl_out
 
   wl_output->data = _output;
 
-  if (wl_output->version >= C_WL_OUTPUT_NAME_SINCE)
+  if (wl_output->version >= WL_OUTPUT_NAME_SINCE)
     wl_output_name(conn, wl_output->id, output->name);
 
   char model[5];
   snprintf(model, sizeof(model), "%04X", output->model);
 
-  if (wl_output->version >= C_WL_OUTPUT_SCALE_SINCE)
+  if (wl_output->version >= WL_OUTPUT_SCALE_SINCE)
     wl_output_scale(conn, wl_output->id, (c_wl_int)monitor->scale);
 
   wl_output_geometry(conn, wl_output->id, 0, 0, output->mm_width,
                      output->mm_height, output->subpixel - 1, output->make,
                      model, WL_OUTPUT_TRANSFORM_NORMAL);
 
-  if (wl_output->version >= C_WL_OUTPUT_DESCRIPTION_SINCE) {
+  if (wl_output->version >= WL_OUTPUT_DESCRIPTION_SINCE) {
     char desc[64];
     snprintf(desc, sizeof(desc), "%s %s %04X %d", output->manufacturer_name,
              output->make, output->model, output->serial);
@@ -1077,7 +1092,7 @@ void *on_wl_output_bind(struct c_wl_connection *conn, struct c_wl_object *wl_out
 
   }
 
-  if (wl_output->version >= C_WL_OUTPUT_DONE_SINCE)
+  if (wl_output->version >= WL_OUTPUT_DONE_SINCE)
     wl_output_done(conn, wl_output->id);
 
   return _output;
@@ -1098,7 +1113,7 @@ int on_wl_seat_get_keyboard(struct c_wl_connection *conn, c_wl_args args, void *
     c_wl_error_set_and_return(args[0].o, WL_DISPLAY_ERROR_IMPLEMENTATION, "failed ot get xkb_keymap");
 
   wl_keyboard_keymap(conn, wl_keyboard_id, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1, keymap_fd, keymap_len);
-  if (self->version >= C_WL_KEYBOARD_REPEAT_INFO_SINCE)
+  if (self->version >= WL_KEYBOARD_REPEAT_INFO_SINCE)
     wl_keyboard_repeat_info(conn, wl_keyboard_id, keyboard_repeat_rate, keyboard_repeat_delay);
 
   return 0;
@@ -1113,14 +1128,57 @@ int on_wl_seat_get_pointer(struct c_wl_connection *conn, c_wl_args args, void *u
   return 0;
 }
 
+int on_wl_compositor_surface_create(struct c_wl_connection *conn, c_wl_args args, void *userdata) {
+  struct c_wl_object *wl_surface = c_wl_object_get(conn, args[1].n);
+  assign_output_to_surface(wl_surface);
+  return 0;
+}
+
 int on_wl_surface_commit(struct c_wl_connection *conn, c_wl_args args, void *userdata) {
   struct c_wl_object *wl_surface = c_wl_self(conn, args);
   struct c_wl_surface *surface = wl_surface->data;
 
   struct client *client = client_from_surface(surface);
-  if (client && client->node) c_scene_node_update(client->node);
 
-  assign_output_to_surface(wl_surface);
+  if (surface->role == C_WL_SURFACE_ROLE_LAYER_SURFACE) {
+    struct c_zwlr_layer_surface *layer_surface = surface->wlr_layer_surface;
+
+    struct c_output *output = cuts.focused_mon->output;
+    struct c_output_mode *mode = output->current_mode;
+
+    uint32_t layer_w = layer_surface->active.width ? layer_surface->active.width : mode->width;
+    uint32_t layer_h = layer_surface->active.height ? layer_surface->active.height : mode->height;
+
+    double layer_x = (double)mode->width / 2 - (double)layer_w / 2;
+    double layer_y = (double)mode->height / 2 - (double)layer_h / 2;
+
+    double shift_x = layer_x;
+    double shift_y = layer_y;
+
+    if (layer_surface->active.anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT)
+      layer_x -= shift_x;
+
+    if (layer_surface->active.anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT)
+      layer_x += shift_x;
+
+    if (layer_surface->active.anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP)
+      layer_y -= shift_y;
+
+    if (layer_surface->active.anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM)
+      layer_y += shift_y;
+
+    layer_surface->active.width = layer_w;
+    layer_surface->active.height = layer_h;
+
+    struct c_scene_surface *scene_surface = client->node->data;
+
+    scene_surface->x = layer_x;
+    scene_surface->y = layer_y;
+    scene_surface->width = layer_w;
+    scene_surface->height = layer_h;
+  }
+
+  if (client && client->node) c_scene_node_update(client->node);
 
   if (surface->output) output_commit(surface->output->output);
   return 0;
@@ -1129,20 +1187,19 @@ int on_wl_surface_commit(struct c_wl_connection *conn, c_wl_args args, void *use
 int on_wl_surface_destroy(struct c_wl_connection *conn, c_wl_args args, void *userdata) {
   struct c_wl_object *wl_surface = c_wl_self(conn, args);
   struct c_wl_surface *surface = wl_surface->data;
-  struct client *client;
-  c_list_for_each(cuts.clients, client) {
-    if (client->conn == conn) {
-      if (client->node) c_scene_node_update(client->node);
-      if (is_client(client, C_SCENE_NODE_WINDOW)) {
-        struct c_window *window = client->node->data; 
-        if (surface == window->focused)
-          window->focused = NULL;
-        break;
-      }
+  struct client *client = client_from_connection(conn);
+
+  if (client) {
+    if (client->node) c_scene_node_update(client->node);
+
+    if (is_client(client, C_SCENE_NODE_WINDOW)) {
+      struct c_window *window = client->node->data; 
+      if (surface == window->focused)
+        window->focused = NULL;
     }
   }
 
-  if (!surface->output) return 0;
+  // if (!surface->output) return 0;
 
   struct c_output *output = surface->output->output;
   output_commit(output);
@@ -1170,7 +1227,9 @@ int on_xdg_surface_get_toplevel(struct c_wl_connection *conn, c_wl_args args, vo
     .data = wm_caps,
   };
 
-  xdg_toplevel_wm_capabilities(conn, surface->toplevel.obj->id, &arr);
+  if (surface->toplevel.obj->version >= XDG_TOPLEVEL_WM_CAPABILITIES_SINCE)
+    xdg_toplevel_wm_capabilities(conn, surface->toplevel.obj->id, &arr);
+
   LAYOUT(client->mon);
 
   if (!(cuts.fullscreen & cuts.tag)) client_change_focus(client, pointer_x, pointer_y);
@@ -1228,7 +1287,11 @@ int on_xdg_toplevel_set_fullscreen(struct c_wl_connection *conn, c_wl_args args,
 int on_xdg_toplevel_destroy(struct c_wl_connection *conn, c_wl_args args, void *userdata) {
   struct c_xdg_surface *surface = c_wl_self(conn, args)->data;
   struct client *client = client_from_surface(surface->surface);
-  if (!client) return 0;
+
+  if (!client) {
+    client = client_from_connection(conn);
+    if (!client) return 0;
+  }
 
   int is_visible = client->tag & cuts.tag;
   struct monitor *mon = client->mon;
@@ -1338,6 +1401,46 @@ int on_zxdg_toplevel_decoration_v1_set_mode(struct c_wl_connection *conn, c_wl_a
   return 0;
 }
 
+int ox_zxdg_output_manager_v1_get_xdg_output(struct c_wl_connection *conn, c_wl_args args, void *userdata) {
+  struct c_wl_object *xdg_output = c_wl_object_get(conn, args[1].n);
+  struct c_wl_output *wl_output = c_wl_object_get(conn, args[2].o)->data;
+  struct c_output *output = wl_output->output;
+
+  struct c_output *o;
+  c_list_for_each(cuts.mgr->outputs, o) {
+    if (STREQ(output->name, o->name)) {
+      struct c_output_mode *mode = output->current_mode;
+
+      for (size_t i = 0; i < LENGTH(monitors); i++) {
+        struct monitor_config *cfg = &monitors[i];
+        if (STREQ(cfg->name, output->name) ||
+            (cfg->width == mode->width && cfg->height == mode->height)) {
+          char desc[64];
+          snprintf(desc, sizeof(desc), "%s %s %04X %d", output->manufacturer_name,
+                   output->make, output->model, output->serial);
+
+          zxdg_output_v1_logical_size(conn, xdg_output->id, mode->width / cfg->scale, mode->height / cfg->scale);
+          zxdg_output_v1_logical_position(conn, xdg_output->id, cfg->x, cfg->y);
+
+          zxdg_output_v1_name(conn, xdg_output->id, output->name);
+          zxdg_output_v1_description(conn, xdg_output->id, desc);
+
+          if (xdg_output->version >= ZXDG_OUTPUT_V1_DONE_DEPRECATED_SINCE) {
+            wl_output_done(conn, wl_output->obj->id);
+          } else {
+            zxdg_output_v1_done(conn, xdg_output->id);
+          }
+
+          goto out;
+        }
+      }
+    }
+  }
+
+out:
+  return 0;
+}
+
 int on_wl_data_device_start_drag(struct c_wl_connection *conn, c_wl_args args, void *userdata) {
   struct c_wl_object *wl_data_device = c_wl_self(conn, args);
   struct c_wl_data_device *data_device = wl_data_device->data;
@@ -1397,9 +1500,6 @@ int on_wl_data_device_set_selection(struct c_wl_connection *conn, c_wl_args args
 int on_ext_data_control_device_v1_set_selection(struct c_wl_connection *conn, c_wl_args args, void *userdata) {
   struct c_ext_data_control_source *data_source = c_wl_object_get(conn, args[1].o)->data;
 
-  c_log_value( data_source->mimes, "%d");
-  c_log_value(*data_source->mimetypes, "%s");
-
   if (cuts.cb.src)
     cuts.cb.cancelled(cuts.cb.src, cuts.cb.selection->obj->id);
 
@@ -1425,10 +1525,6 @@ int on_wp_cursor_shape_device_v1_set_shape(struct c_wl_connection *conn, c_wl_ar
 
   enum c_cursor_shape shape = args[2].u;
   if (conn == client->conn) {
-    if (shape > C_CURSOR_ALL_RESIZE) {
-      c_wl_error_set_and_return(args[0].o, WP_CURSOR_SHAPE_DEVICE_V1_ERROR_INVALID_SHAPE, "invalid shape");
-    }
-
     c_cursor_set_shape(cuts.pointer.cur, shape);
   }
   return 0;
@@ -1447,6 +1543,13 @@ int on_wp_fractional_scale_manager_v1_get_fractional_scale(
 }
 
 int on_zwlr_layer_shell_v1_get_layer_surface(struct c_wl_connection *conn, c_wl_args args, void *userdata) {
+  enum c_scene_layers layer_map[4] = {
+    C_SCENE_LAYER_BACKGROUND,
+    C_SCENE_LAYER_BOTTOM,
+    C_SCENE_LAYER_TOP,
+    C_SCENE_LAYER_OVERLAY,
+  };
+
   struct c_zwlr_layer_surface *layer_surface = c_wl_object_get(conn, args[1].o)->data;
 
   struct client *client = client_new(conn);
@@ -1471,41 +1574,13 @@ int on_zwlr_layer_surface_v1_set_size(struct c_wl_connection *conn, c_wl_args ar
   uint32_t layer_w = layer_surface->pending.width ? layer_surface->pending.width : mode->width;
   uint32_t layer_h = layer_surface->pending.height ? layer_surface->pending.height : mode->height;
 
-  double layer_x = (double)mode->width / 2 - (double)layer_w / 2;
-  double layer_y = (double)mode->height / 2 - (double)layer_h / 2;
-
   c_wl_uint serial = c_wl_serial();
   zwlr_layer_surface_v1_configure(conn, self->id, serial, layer_w, layer_h);
+
   layer_surface->configure = serial;
-
-  double shift_x = layer_x;
-  double shift_y = layer_y;
-
-  if (layer_surface->pending.anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT)
-    layer_x -= shift_x;
-
-  if (layer_surface->pending.anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT)
-    layer_x += shift_x;
-
-  if (layer_surface->pending.anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP)
-    layer_y -= shift_y;
-
-  if (layer_surface->pending.anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM)
-    layer_y += shift_y;
 
   layer_surface->pending.width = layer_w;
   layer_surface->pending.height = layer_h;
-
-
-  struct client *client = client_from_surface(layer_surface->surface);
-  struct c_scene_surface *surface = client->node->data;
-
-  surface->x = layer_x;
-  surface->y = layer_y;
-  surface->width = layer_w;
-  surface->height = layer_h;
-
-  c_scene_node_update(client->node);
 
   return 0;
 }
@@ -1541,6 +1616,57 @@ int on_zwlr_layer_surface_v1_destroy(struct c_wl_connection *conn, c_wl_args arg
   free(surf);
   return 0;
 }
+
+int on_ext_image_copy_capture_manager_v1_create_session(struct c_wl_connection *conn, c_wl_args args, void *userdata) {
+  struct c_ext_image_copy_capture_session *session = c_wl_object_get(conn, args[1].n)->data;
+  struct c_output *output = session->output->output;
+
+  uint32_t wl_format  = WL_SHM_FORMAT_XBGR8888;
+  uint32_t drm_format = DRM_FORMAT_XBGR8888;
+
+  ext_image_copy_capture_session_v1_buffer_size(conn, session->obj->id,
+                                                output->current_mode->width,
+                                                output->current_mode->height);
+  ext_image_copy_capture_session_v1_shm_format(conn, session->obj->id, wl_format);
+
+  dev_t drm_dev_id;
+  if (get_rdev(cuts.renderer->drm_fd, &drm_dev_id) == -1)  {
+    c_log_errno(C_LOG_ERROR, "failed to get drm rdev"); 
+    return 1;
+  }
+  c_wl_array device = {
+    sizeof(drm_dev_id), 
+    &drm_dev_id,
+  };
+
+  ext_image_copy_capture_session_v1_dmabuf_device(conn, session->obj->id, &device);
+
+  uint64_t mods[64];
+  size_t mods_i = 0;
+  
+  for (size_t i = 0; i < cuts.renderer->format_table_entries; i++) {
+    struct c_format format = cuts.renderer->formats[i];
+    if (mods_i >= LENGTH(mods)) {
+      c_log(C_LOG_WARNING, "not enough space for more than %d modifiers", mods_i);
+      goto send;
+    }
+
+    if (format.drm_format == drm_format) {
+      mods[mods_i++] = format.modifier;
+    }
+  }
+
+  c_wl_array arr = {
+    .size = mods_i * sizeof(*mods),
+    .data = mods,
+  };
+
+send:
+  ext_image_copy_capture_session_v1_dmabuf_format(conn, session->obj->id, drm_format, &arr);
+  ext_image_copy_capture_session_v1_done(conn, session->obj->id);
+  return 0;
+}
+
 
 void quit(bind_args *args) {
   c_event_loop_stop(cuts.loop);
@@ -1646,6 +1772,7 @@ void window_move_to_workspace(bind_args *args) {
   struct client *next;
   if ((next = tag_select_client(1)))
     client_change_focus(next, pointer_x, pointer_y);
+  LAYOUT(cuts.focused_mon);
 }
 
 void change_border(bind_args *args) {
@@ -1728,8 +1855,8 @@ void window_resize(int done, bind_args *args) {
   float dist_x = pointer_x - pointer_x_prev;
   float dist_y = pointer_y - pointer_y_prev;
 
-  window->width = CLAMP(window->width + dist_x, MIN_WINDOW_SIZE, UINT32_MAX);
-  window->height = CLAMP(window->height + dist_y, MIN_WINDOW_SIZE, UINT32_MAX);
+  window->width = CLAMP(window->width + dist_x, MIN_WINDOW_SIZE_PX, UINT32_MAX);
+  window->height = CLAMP(window->height + dist_y, MIN_WINDOW_SIZE_PX, UINT32_MAX);
 
   c_log(C_LOG_DEBUG, "resize debug: window->width=%d window->height=%d", window->width, window->height);
 
@@ -2180,13 +2307,13 @@ void cleanup(int err) {
   if (cuts.display)     c_wl_display_free(cuts.display);
   bar_destroy();
 
-  if (cuts.clients) {
-    struct client *client;
-    c_list_for_each(cuts.clients, client) {
-      client_free(client);
-    }
-    c_list_destroy(cuts.clients);
-  }
+  // if (cuts.clients) {
+  //   struct client *client;
+  //   c_list_for_each(cuts.clients, client) {
+  //     client_free(client);
+  //   }
+  //   c_list_destroy(cuts.clients);
+  // }
 
   if (cuts.scene)    c_scene_free(cuts.scene);
   if (cuts.mgr)      c_output_manager_free(cuts.mgr);
@@ -2231,6 +2358,7 @@ int main() {
   struct c_output_manager *mgr = c_output_manager_init(session, loop);
   check_init(mgr, ret, out);
   cuts.mgr = mgr;
+  cuts.renderer = mgr->renderer;
 
   struct c_scene *scene = c_scene_init(mgr);
   check_init(scene, ret, out);
@@ -2274,9 +2402,9 @@ int main() {
       for (size_t i = 0; i < LENGTH(monitors); i++) {
         struct monitor_config *cfg = &monitors[i];
 
-        if (STREQ(cfg->name, output->name) && cfg->width == mode->width &&
-            cfg->height == mode->height &&
-            cfg->refresh_rate == (uint32_t)mode->refresh_rate) {
+        if (STREQ(cfg->name, output->name) ||
+            (cfg->width == mode->width && cfg->height == mode->height &&
+             cfg->refresh_rate == (uint32_t)mode->refresh_rate)) {
 
           double frac120f = cfg->scale * 120;
           int32_t frac120 = frac120f;
@@ -2350,6 +2478,9 @@ mode_iter_end:
   cuts.seat.get_pointer = on_wl_seat_get_pointer;
   wl_seat_listen(&cuts.seat, session->input);
 
+  cuts.compositor.create_surface = on_wl_compositor_surface_create;
+  wl_compositor_listen(&cuts.compositor, NULL);
+
   cuts.surface.commit = on_wl_surface_commit;
   cuts.surface.destroy = on_wl_surface_destroy;
   wl_surface_listen(&cuts.surface, NULL);
@@ -2390,6 +2521,9 @@ mode_iter_end:
   cuts.decor.set_mode = on_zxdg_toplevel_decoration_v1_set_mode;
   zxdg_toplevel_decoration_v1_listen(&cuts.decor, NULL);
 
+  cuts.xdg_output_mgr.get_xdg_output = ox_zxdg_output_manager_v1_get_xdg_output;
+  zxdg_output_manager_v1_listen(&cuts.xdg_output_mgr, NULL);
+
   cuts.cursor_shape.set_shape = on_wp_cursor_shape_device_v1_set_shape;
   wp_cursor_shape_device_v1_listen(&cuts.cursor_shape, NULL);
 
@@ -2404,13 +2538,23 @@ mode_iter_end:
   cuts.layer_surface.destroy = on_zwlr_layer_surface_v1_destroy;
   zwlr_layer_surface_v1_listen(&cuts.layer_surface, NULL);
 
+  cuts.capture_manager.create_session = on_ext_image_copy_capture_manager_v1_create_session;
+  ext_image_copy_capture_manager_v1_listen(&cuts.capture_manager, NULL);
+
   c_wl_interface_support("wl_data_device_manager", NULL, NULL);
-  c_wl_interface_support("ext_data_control_manager_v1", NULL, NULL);
+
   c_wl_interface_support("zxdg_decoration_manager_v1", NULL, NULL);
+  c_wl_interface_support("zxdg_output_manager_v1", NULL, NULL);
+
   c_wl_interface_support("wp_cursor_shape_manager_v1", NULL, NULL);
   c_wl_interface_support("wp_fractional_scale_manager_v1", NULL, NULL);
-  c_wl_interface_support("zwlr_layer_shell_v1", NULL, NULL);
   c_wl_interface_support("wp_viewporter", NULL, NULL);
+
+  c_wl_interface_support("ext_data_control_manager_v1", NULL, NULL);
+  c_wl_interface_support("ext_image_copy_capture_manager_v1", NULL, NULL);
+  c_wl_interface_support("ext_output_image_capture_source_manager_v1", NULL, NULL);
+
+  c_wl_interface_support("zwlr_layer_shell_v1", NULL, NULL);
 
   for (size_t i = 0; i < LENGTH(autostart); i++) {
     cuts.pids[i] = spawn_proc(autostart[i]);;

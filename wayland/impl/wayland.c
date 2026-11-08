@@ -20,13 +20,13 @@
 #include "render/types.h"
 
 static int damage_surface(struct c_wl_surface *surface, c_wl_args args) {
-  if (surface->pending.damage_count >= LENGTH(surface->pending.damage)) return 1;
-  struct c_wl_region_rect *rect = &surface->pending.damage[surface->pending.damage_count++];
-
-  rect->x      = args[1].i;
-  rect->y      = args[2].i;
-  rect->width  = args[3].i;
-  rect->height = args[4].i;
+  struct c_wl_region_rect rect = {
+    .x      = args[1].i,
+    .y      = args[2].i,
+    .width  = args[3].i,
+    .height = args[4].i,
+  };
+  c_list_push(surface->pending.damage, &rect, sizeof(rect));
 
   surface->pending.commited |= C_WL_SURFACE_STATE_DAMAGE;
   return 0;
@@ -50,9 +50,12 @@ int c_wl_surface_state_apply(struct c_wl_surface *surface) {
   struct c_wl_surface_state *a = &surface->active;
 
   if (p->commited & C_WL_SURFACE_STATE_DAMAGE) {
-    memcpy(a->damage, p->damage, sizeof(a->damage));
-    a->damage_count = p->damage_count;
-    p->damage_count = 0;
+    struct c_wl_region_rect *r;
+    c_list_clear(a->damage);
+    c_list_for_each(p->damage, r) {
+      c_list_push(a->damage, r, sizeof(*r));
+    }
+
     p->commited &= ~C_WL_SURFACE_STATE_DAMAGE;
   };
 
@@ -94,12 +97,11 @@ int wl_display_get_registry(struct c_wl_connection *conn, c_wl_args args) {
   c_wl_object_add(conn, object_id, iface->version, iface, 0);
 
   const struct c_wl_interface **interfaces;
-  size_t n_interfaces = c_wl_interface_get_all(&interfaces);
+  size_t n_interfaces = c_wl_interface_get_supported(&interfaces);
   int iface_idx = 1;
   for (size_t i = 0; i < n_interfaces; i++) {
     iface = interfaces[i];
-    if (iface->is_supported)
-      wl_registry_global(conn, object_id, iface_idx++, iface->name, iface->version);
+    wl_registry_global(conn, object_id, iface_idx++, iface->name, iface->version);
   }
 
   return 0;
@@ -349,7 +351,7 @@ int wl_surface_damage(struct c_wl_connection *conn, c_wl_args args) {
   struct c_wl_surface *surface = self->data;
 
   if (damage_surface(surface, args)) {
-    c_wl_error_set_and_return(self->id, WL_DISPLAY_ERROR_NO_MEMORY, "too many damage rectangles (max 16)");
+    c_wl_error_set_and_return(self->id, WL_DISPLAY_ERROR_NO_MEMORY, "too many damage rectangles");
   }
 
   return 0;
@@ -360,7 +362,7 @@ int wl_surface_damage_buffer(struct c_wl_connection *conn, c_wl_args args) {
   struct c_wl_surface *surface = self->data;
 
   if (damage_surface(surface, args)) {
-    c_wl_error_set_and_return(self->id, WL_DISPLAY_ERROR_NO_MEMORY, "too many damage rectangles (max 16)");
+    c_wl_error_set_and_return(self->id, WL_DISPLAY_ERROR_NO_MEMORY, "too many damage rectangles");
   }
 
   return 0;
@@ -443,6 +445,9 @@ int wl_surface_destroy(struct c_wl_connection *conn, c_wl_args args) {
     c_unref(surface);
   }
 
+  c_list_destroy(surface->active.damage);
+  c_list_destroy(surface->pending.damage);
+
   c_wl_object_del(conn, self->id);
   return 0;
 }
@@ -471,7 +476,7 @@ static int surface_set_region(struct c_wl_surface *surface, struct c_wl_region *
   if (region->rects->size >
       LENGTH(surface->pending.opaque)) { // doesn't matter .opaque or .input
                                          // since both are the same length
-    c_wl_error_set_and_return(surface->obj->id, WL_DISPLAY_ERROR_NO_MEMORY, "too many regions (max 16)");
+    c_wl_error_set_and_return(surface->obj->id, WL_DISPLAY_ERROR_NO_MEMORY, "too many regions");
   }
 
   struct c_wl_region_rect *r;
@@ -481,7 +486,6 @@ static int surface_set_region(struct c_wl_surface *surface, struct c_wl_region *
   }
 
   *count = i;
-  c_log_value(*count, "%d");
   surface->pending.commited |= commited;
   return 0;
 }
@@ -549,7 +553,6 @@ int wl_surface_attach(struct c_wl_connection *conn, c_wl_args args) {
 int wl_surface_commit(struct c_wl_connection *conn, c_wl_args args) {
   struct c_wl_object *self = c_wl_self(conn, args);
   struct c_wl_surface *surface = self->data;
-
   int error = 0;
 
   if (surface->subsurface && surface->subsurface->sync) return 0;
@@ -584,8 +587,8 @@ int wl_compositor_create_surface(struct c_wl_connection *conn, c_wl_args args) {
   surface->pending.transform = WL_OUTPUT_TRANSFORM_NORMAL;
   surface->pending.commited |= C_WL_SURFACE_STATE_TRANSFORM;
 
-  // surface->pending.input.width = -1;
-  // surface->pending.input.height = -1;
+  surface->active.damage = c_list_new();
+  surface->pending.damage = c_list_new();
   surface->pending.commited |= C_WL_SURFACE_STATE_INPUT;
   return 0;
 }
@@ -904,7 +907,7 @@ int wl_data_source_offer(struct c_wl_connection *conn, c_wl_args args) {
   c_wl_string mime_type = args[1].s;
 
   if (data_source->mimes >= LENGTH(data_source->mimetypes))
-    c_wl_error_set_and_return(self->id, WL_DISPLAY_ERROR_IMPLEMENTATION, "too many mime types (max 32)");
+    c_wl_error_set_and_return(self->id, WL_DISPLAY_ERROR_IMPLEMENTATION, "too many mime types");
 
   data_source->mimetypes[data_source->mimes++] = strdup(mime_type);
   return 0;

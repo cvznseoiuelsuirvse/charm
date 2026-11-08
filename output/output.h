@@ -11,6 +11,9 @@
 #include "util/event_loop.h"
 #include "seat/session/session.h"
 
+#include "wayland/proto/presentation-time.h"
+#include "wayland/proto/ext-image-copy-capture-v1.h"
+
 #define c_output_backbuffer(output) (output)->swapchain.buffers[(output)->swapchain.front ^ 1]
 #define c_output_frontbuffer(output) (output)->swapchain.buffers[(output)->swapchain.front]
 
@@ -65,18 +68,27 @@ struct c_output {
 };
 
 
-struct c_output_manager {
-  int drm_fd;
-  struct gbm_device *gbm_device;
-  struct c_renderer *renderer;
-  c_list *outputs; // struct c_output *
-};
-
+struct c_output_manager;
 struct c_output_events {
   int (*schedule)(struct c_output_manager *mgr, struct c_output *output, void *userdata);
   int (*pageflip)(struct c_output *output,
               unsigned int sequence, unsigned int tv_sec, unsigned int tv_usec,
               unsigned int crtc_id, void *userdata);
+};
+struct c_output_manager {
+  int drm_fd;
+  struct gbm_device *gbm_device;
+  struct c_renderer *renderer;
+  c_list *outputs; // struct c_output *
+                     
+  struct c_output_events wl_surface_frames;
+  struct c_output_events ext_image_copy_capture_frames;
+  struct c_output_events wp_presentation_feedback;
+  struct c_output_events wl_buffer_released;
+
+  struct wl_surface wl_surface;
+  struct wp_presentation wp_presentation;
+  struct ext_image_copy_capture_frame_v1 ext_image_copy_capture_frame_v1;
 };
 
 struct c_output_manager *c_output_manager_init(struct c_session *session, struct c_event_loop *loop);

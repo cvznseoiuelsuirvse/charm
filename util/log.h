@@ -25,7 +25,7 @@ struct c_log_config {
 #define c_log(level, format, ...) _c_log((level), (const char *)__FILE__ + 3, __LINE__, 1, format __VA_OPT__(,) __VA_ARGS__)
 #define c_log2(level, format, ...) _c_log((level), (const char *)__FILE__ + 3, __LINE__, 0, format __VA_OPT__(,) __VA_ARGS__)
 
-#define c_log_value(var, fmt) c_log(C_LOG_INFO, #var "=" fmt, var)
+#define c_log_value(var, fmt) c_log(C_LOG_DEBUG, #var "=" fmt, var)
 
 void c_log_setup(struct c_log_config *cfg);
 void c_log_wl_request(struct c_wl_connection *conn, struct c_wl_object *object, struct c_wl_request *request, union c_wl_arg *args);

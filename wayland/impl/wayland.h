@@ -5,6 +5,8 @@
 #include "wayland/proto/wayland.h"
 #include "util/list.h"
 
+#define MAX_REGION_RECTS 16
+
 enum c_wl_surface_roles {
 	C_WL_SURFACE_ROLE_XDG_TOPLEVEL = 1,
 	C_WL_SURFACE_ROLE_XDG_POPUP,
@@ -58,8 +60,9 @@ struct c_wl_surface_state {
   c_wl_int scale;
   enum wl_output_transform_enum transform;
 
-  struct c_wl_region_rect damage[16], input[16], opaque[16];
-  size_t damage_count, input_count, opaque_count;
+  c_list *damage;
+  struct c_wl_region_rect input[MAX_REGION_RECTS], opaque[MAX_REGION_RECTS];
+  size_t input_count, opaque_count;
   struct c_wl_buffer   *buffer;
 };
 

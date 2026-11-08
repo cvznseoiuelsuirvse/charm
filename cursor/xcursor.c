@@ -172,13 +172,15 @@ int c_xcursor_load_image(struct c_cursor *cur) {
   snprintf(local_icons_dir, sizeof(local_icons_dir), "%s/.local/share/icons", homepath);
 
   if (cur->dir == _CUR_LOCAL_DIR)
-    snprintf(cursor_file, sizeof(cursor_file), "%s/%s/cursors/%s", local_icons_dir, cur->theme, str_cursor_shape(cur->shape));
+    snprintf(cursor_file, sizeof(cursor_file), "%s/%s/cursors/%s",
+             local_icons_dir, cur->theme, str_cursor_shape(cur->shape));
   else if (cur->dir == _CUR_SYS_DIR)
-    snprintf(cursor_file, sizeof(cursor_file), "/usr/share/icons/%s/cursors/%s", cur->theme, str_cursor_shape(cur->shape));
+    snprintf(cursor_file, sizeof(cursor_file), "/usr/share/icons/%s/cursors/%s",
+             cur->theme, str_cursor_shape(cur->shape));
 
   FILE *f = fopen(cursor_file, "r");
   if (!f) {
-    c_log(C_LOG_ERROR, "failed to open %s", cursor_file);
+    c_log_errno(C_LOG_ERROR, "failed to open %s", cursor_file);
     return 1;
   }
 

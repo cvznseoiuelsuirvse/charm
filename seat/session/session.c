@@ -52,7 +52,9 @@ static void input_close_restricted(int fd, void *userdata) {
 
 static void *on_wl_seat_bind(struct c_wl_connection *conn, struct c_wl_object *wl_seat, void *userdata) {
   struct c_input *input = userdata;
-  wl_seat_name(conn, wl_seat->id, "seat0");
+  if (wl_seat->version >= WL_SEAT_NAME_SINCE)
+    wl_seat_name(conn, wl_seat->id, "seat0");
+
   wl_seat_capabilities(conn, wl_seat->id, input->capabilities);
   return NULL;
 }

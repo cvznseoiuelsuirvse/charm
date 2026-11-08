@@ -32,7 +32,8 @@ static void enter(struct c_wl_surface *surface, double mx, double my, int devs) 
           c_wl_fixed hotspot_y = c_wl_fixed_from_double(my);
 
           wl_pointer_enter(conn, o->id, wl_pointer_serial, surface->obj->id, hotspot_x, hotspot_y);
-          wl_pointer_frame(conn, o->id);
+          if (o->version >= WL_POINTER_FRAME_SINCE)
+            wl_pointer_frame(conn, o->id);
         }
 
     SWITCH_STR_END
@@ -55,7 +56,8 @@ static void leave(struct c_wl_surface *surface, int devs) {
       CASE_STR("wl_pointer")
         if (devs & EVENT_POINTER) {
           wl_pointer_leave(conn, o->id, wl_pointer_serial, surface->obj->id);
-          wl_pointer_frame(conn, o->id);
+          if (o->version >= WL_POINTER_FRAME_SINCE)
+            wl_pointer_frame(conn, o->id);
         }
     SWITCH_STR_END
   }
@@ -86,19 +88,14 @@ void c_surface_pointer_move(struct c_wl_connection *conn, double x, double y) {
   c_wl_fixed hotspot_x = c_wl_fixed_from_double(x);
   c_wl_fixed hotspot_y = c_wl_fixed_from_double(y);
 
-  c_wl_object_id frames[16];
-  size_t frame_n = 0;
-
   struct c_wl_object *o = NULL;
   c_wl_objects_for_each(conn, o) {
     if (STREQ(o->iface->name, "wl_pointer")) {
       wl_pointer_motion(conn, o->id, c_since_start_ms(), hotspot_x, hotspot_y);
-      frames[frame_n++] = o->id;
+      if (o->version >= WL_POINTER_FRAME_SINCE)
+        wl_pointer_frame(conn, o->id);
     }
   }
-
-  for (size_t i = 0; i < frame_n; i++)
-    wl_pointer_frame(conn, frames[i]);
 
   c_wl_connection_flush(conn);
 }
@@ -125,12 +122,12 @@ void c_surface_pointer_scroll(struct c_wl_connection *conn, double axis, double 
     if (STREQ(o->iface->name, "wl_pointer")) {
       wl_pointer_axis_source(conn, o->id, axis_source);
 
-      if (C_WL_POINTER_AXIS_DISCRETE_SINCE <= o->version &&
-          o->version < C_WL_POINTER_AXIS_DISCRETE_DEPRECATED_SINCE) {
+      if (WL_POINTER_AXIS_DISCRETE_SINCE <= o->version &&
+          o->version < WL_POINTER_AXIS_DISCRETE_DEPRECATED_SINCE) {
         wl_pointer_axis_discrete(conn, o->id, axis_orient, axis_discrete);
 
-      } else if (o->version >= C_WL_POINTER_AXIS_VALUE120_SINCE) {
-        if (o->version >= C_WL_POINTER_AXIS_RELATIVE_DIRECTION_SINCE)
+      } else if (o->version >= WL_POINTER_AXIS_VALUE120_SINCE) {
+        if (o->version >= WL_POINTER_AXIS_RELATIVE_DIRECTION_SINCE)
           wl_pointer_axis_relative_direction(conn, o->id, axis_orient, WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL);
         wl_pointer_axis_value120(conn, o->id, axis_orient, (c_wl_int)axis120);
       }

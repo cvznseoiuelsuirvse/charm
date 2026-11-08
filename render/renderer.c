@@ -24,6 +24,7 @@
 #include "util/log.h"
 #include "util/shm.h"
 #include "util/mem.h"
+#include "util/helpers.h"
 
 static struct wl_shm_pool shm_pool;
 static struct zwp_linux_dmabuf_v1 linux_dmabuf;
@@ -205,29 +206,18 @@ static void *on_wl_shm_bind(struct c_wl_connection *conn, struct c_wl_object *wl
   return NULL;
 }
 
-static int get_dev_id(int drm_fd, dev_t *dev_id) {
-	struct stat stat;
-	if (fstat(drm_fd, &stat) != 0) {
-    c_log_errno(C_LOG_ERROR, "failed to call fstat on DRM fd");
-		return -1;
-  }
-
-	*dev_id = stat.st_rdev;
-  return 0;
-}
-
 static int send_feedback(struct c_wl_connection *conn, c_wl_args args, void *userdata) {
   struct c_renderer *renderer = userdata;
   struct c_wl_object *feedback = c_wl_object_get(conn, args[1].n);
 
   dev_t drm_dev_id;
-  if (get_dev_id(renderer->drm_fd, &drm_dev_id) == -1)  {
+  if (get_rdev(renderer->drm_fd, &drm_dev_id) == -1)  {
     c_log_errno(C_LOG_ERROR, "failed to get drm rdev"); 
     return 1;
   }
 
   c_wl_array device = {
-    sizeof(dev_t), 
+    sizeof(drm_dev_id), 
     &drm_dev_id,
   };
 
@@ -314,7 +304,6 @@ int c_renderer_commit(struct c_renderer *render, struct c_output *output) {
     close(fence_fd);
 
   } else {
-    c_log(C_LOG_DEBUG, "glFlush");
     glFlush();
     glFinish();
   }

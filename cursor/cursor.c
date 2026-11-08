@@ -74,9 +74,10 @@ get_shapes:
 
   struct dirent *d;
   while ((d = readdir(dir))) {
-    for (int i = 0; i < C_CURSOR_ALL_RESIZE; i++) {
-      if (STREQ(d->d_name, str_cursor_shape(i)))
+    for (int i = 0; i <= C_CURSOR_ALL_RESIZE; i++) {
+      if (STREQ(d->d_name, str_cursor_shape(i))) {
         shapes |= ENUM_FLAG(i);
+      }
     }
   }
 
@@ -132,6 +133,7 @@ static int load_cursor_theme(struct c_cursor *cur, const char *theme) {
   shapes = read_cursor_dir(cur, sys_icons_dir, "default");
   if (!shapes)
     return 1;
+
   cur->dir = _CUR_SYS_DIR;
 
 out:
@@ -153,9 +155,10 @@ int c_cursor_load(struct c_cursor *cur, const char *theme, size_t size) {
   }
 
   c_log(C_LOG_INFO, "cursor: %s. size: %d", cur->theme, cur->size);
-  for (int i = 0; i < C_CURSOR_ALL_RESIZE; i++) {
-    if (cur->shapes & ENUM_FLAG(i))
-      c_log(C_LOG_INFO, "  shape %s", str_cursor_shape(i));
+  for (int i = 0; i <= C_CURSOR_ALL_RESIZE; i++) {
+    if (cur->shapes & ENUM_FLAG(i)) {
+      c_log(C_LOG_INFO, "  shape %s (%d)", str_cursor_shape(i), i);
+    }
   }
 
   return 0;
@@ -203,7 +206,10 @@ C_EVENT_CALLBACK on_frame_swap(struct c_event_loop *loop, int fd, void *userdata
 
 
 int c_cursor_set_shape(struct c_cursor *cur, enum c_cursor_shape shape) {
-  if (!(ENUM_FLAG(shape) & cur->shapes)) return 0;
+  if (!(ENUM_FLAG(shape) & cur->shapes)) {
+    c_log(C_LOG_WARNING, "can't set specified shape. '%s' shape isn't available", str_cursor_shape(shape));
+    return 0;
+  }
 
   cur->shape = shape;
 

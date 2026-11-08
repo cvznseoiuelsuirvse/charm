@@ -66,7 +66,7 @@ struct c_cursor {
 
   int timer_fd;
   enum c_cursor_shape shape;
-  uint32_t shapes;
+  uint64_t shapes;
 
   struct c_cursor_frame *frame;
   size_t frames_n;

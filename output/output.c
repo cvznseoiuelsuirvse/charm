@@ -8,13 +8,14 @@
 #include "wayland/display.h"
 
 #include "wayland/impl/wayland.h"
-#include "wayland/proto/presentation-time.h"
+#include "wayland/impl/ext-image-copy-capture-v1.h"
 #include "wayland/proto/wayland-drm.h"
 
 #include "output/output.h"
 #include "output/drm/drm.h"
 #include "output/drm/syncobj.h"
 
+#include "render/gl/gles.h"
 #include "render/framebuffer.h"
 #include "render/gl/egl.h"
 
@@ -22,12 +23,8 @@
 #include "util/mem.h"
 #include "util/event_loop.h"
 #include "util/callback.h"
+#include "util/helpers.h"
 
-static struct wl_surface wl_surface;
-static struct c_output_events frames_done;
-static struct wp_presentation wp_presentation;
-static struct c_output_events presented;
-static struct c_output_events buffer_released;
 
 static int open_gpu(struct c_session *session) {
   char gpu_path[128];
@@ -106,7 +103,7 @@ static void destroy_swapchain(struct c_output *output) {
     c_framebuffer_destroy(output->swapchain.buffers[1]);
 }
 
-static int wp_presentation_presented(struct c_output *output,
+static int wp_presentation_presented_on_pageflip(struct c_output *output,
               unsigned int sequence, unsigned int tv_sec, unsigned int tv_usec,
               unsigned int crtc_id, void *userdata) {
   struct c_wl_surface *surface = userdata;
@@ -135,14 +132,16 @@ static int wp_presentation_presented(struct c_output *output,
   return 0;
 }
 
-static int wl_buffer_released(struct c_output *output,
+static int wl_buffer_release_on_pageflip(struct c_output *output,
               unsigned int sequence, unsigned int tv_sec, unsigned int tv_usec,
               unsigned int crtc_id, void *userdata) {
 
   struct c_wl_buffer *buf = userdata;
 
-  if (buf->obj)
-   wl_buffer_release(buf->obj->conn, buf->obj->id);
+  if (buf->obj) {
+    wl_buffer_release(buf->obj->conn, buf->obj->id);
+    c_wl_connection_flush(buf->obj->conn);
+  }
 
   c_callback_remove(&output->cb, buf->cb);
   buf->cb = NULL;
@@ -151,7 +150,7 @@ static int wl_buffer_released(struct c_output *output,
   return 0;
 }
 
-static int wl_surface_done_frames(struct c_output *output,
+static int wl_surface_frames_done_on_pageflip(struct c_output *output,
               unsigned int sequence, unsigned int tv_sec, unsigned int tv_usec,
               unsigned int crtc_id, void *userdata) {
 
@@ -170,6 +169,52 @@ static int wl_surface_done_frames(struct c_output *output,
   surface->frame_cb = NULL;
   return 0;
 }
+
+static int ext_image_copy_capture_frame_capture_on_schedule(
+    struct c_output_manager *mgr, struct c_output *output, void *userdata) {
+  struct c_ext_image_copy_capture_frame *frame = userdata;
+  struct c_wl_buffer *buffer = frame->buffer;
+  struct c_framebuffer *back = c_output_backbuffer(output);
+
+  frame->captured = 1;
+
+  if (buffer->dma) {
+  } else if (buffer->shm) {
+    c_gles_read_pixels(mgr->renderer->gl, back->fbo, back->drm_format,
+                       frame->damage.x, frame->damage.y, 
+                       CLAMP((uint32_t)frame->damage.width, 0, output->current_mode->width), 
+                       CLAMP((uint32_t)frame->damage.height, 0, output->current_mode->height), 
+                       buffer->shm->base_ptr + buffer->shm->offset);
+  }
+  return 0;
+}
+
+static int ext_image_copy_capture_frame_ready_on_pageflip(struct c_output *output,
+              unsigned int sequence, unsigned int tv_sec, unsigned int tv_usec,
+              unsigned int crtc_id, void *userdata) {
+  struct c_ext_image_copy_capture_frame *frame = userdata;
+  if (!frame->captured) return 0;
+
+  ext_image_copy_capture_frame_v1_damage(
+      frame->obj->conn, frame->obj->id, 
+      frame->damage.x, 
+      frame->damage.y,
+      CLAMP((uint32_t)frame->damage.width, 0, output->current_mode->width), 
+      CLAMP((uint32_t)frame->damage.height, 0, output->current_mode->height));
+
+  ext_image_copy_capture_frame_v1_transform(frame->obj->conn, frame->obj->id, WL_OUTPUT_TRANSFORM_NORMAL);
+
+  ext_image_copy_capture_frame_v1_presentation_time(
+      frame->obj->conn, frame->obj->id, 0, tv_sec & 0xFFFFFFFF, tv_usec * 1000);
+
+  ext_image_copy_capture_frame_v1_ready(frame->obj->conn, frame->obj->id);
+  c_wl_connection_flush(frame->obj->conn);
+  
+  c_callback_remove(&output->cb, frame->cb);
+  frame->cb = NULL;
+
+  return 0;
+} 
 
 static void page_flip_handler(int fd, unsigned int sequence,
                               unsigned int tv_sec, unsigned int tv_usec,
@@ -272,6 +317,7 @@ static void *on_wl_drm_bind(struct c_wl_connection *conn, struct c_wl_object *wl
 }
 
 static int on_wl_surface_commit(struct c_wl_connection *conn, c_wl_args args, void *userdata) {
+  struct c_output_manager *mgr = userdata;
   struct c_wl_surface *surface = c_wl_self(conn, args)->data;
 
   struct c_wl_surface_state *p = &surface->pending;
@@ -281,7 +327,7 @@ static int on_wl_surface_commit(struct c_wl_connection *conn, c_wl_args args, vo
     if (a->buffer) {
       if (a->buffer->obj && surface->output && !a->buffer->cb) {
         c_ref(a->buffer);
-        a->buffer->cb = c_output_listen(surface->output->output, &buffer_released, a->buffer);
+        a->buffer->cb = c_output_listen(surface->output->output, &mgr->wl_buffer_released, a->buffer);
       } else if (a->buffer->obj) {
         wl_buffer_release(a->buffer->obj->conn, a->buffer->obj->id);
       }
@@ -297,7 +343,7 @@ static int on_wl_surface_commit(struct c_wl_connection *conn, c_wl_args args, vo
   };
 
   if (!surface->frame_cb && surface->output && surface->frames_n > 0) {
-    surface->frame_cb = c_output_listen(surface->output->output, &frames_done, surface);
+    surface->frame_cb = c_output_listen(surface->output->output, &mgr->wl_surface_frames, surface);
   }
   return 0;
 }
@@ -322,10 +368,33 @@ static int on_wl_surface_destroy(struct c_wl_connection *conn, c_wl_args args, v
 }
 
 static int on_wp_presentation_feedback(struct c_wl_connection *conn, c_wl_args args, void *userdata) {
+  struct c_output_manager *mgr = userdata;
   struct c_wl_surface *surface = c_wl_object_get(conn, args[1].o)->data;
   if (!surface->feedback_cb && surface->output) {
-    surface->feedback_cb = c_output_listen(surface->output->output, &presented, surface);
+    surface->feedback_cb = c_output_listen(surface->output->output, &mgr->wp_presentation_feedback, surface);
   }
+  return 0;
+}
+
+static int on_ext_image_copy_capture_frame_v1_capture(struct c_wl_connection *conn, c_wl_args args, void *userdata) {
+  struct c_output_manager *mgr = userdata;
+  struct c_wl_object *self = c_wl_self(conn, args);
+  struct c_ext_image_copy_capture_frame *frame = self->data;
+  struct c_output *output = frame->session->output->output;
+  frame->cb = c_output_listen(output, &mgr->ext_image_copy_capture_frames, frame);
+  c_output_commit(mgr, output);
+  return 0;
+}
+
+static int on_ext_image_copy_capture_frame_v1_destroy(struct c_wl_connection *conn, c_wl_args args, void *userdata) {
+  struct c_wl_object *self = c_wl_self(conn, args);
+  struct c_ext_image_copy_capture_frame *frame = self->data;
+  struct c_output *output = frame->session->output->output;
+  
+  if (frame->cb) {
+    c_callback_remove(&output->cb, frame->cb);
+  }
+
   return 0;
 }
 
@@ -374,11 +443,6 @@ void c_output_manager_free(struct c_output_manager *mgr) {
 }
 
 struct c_output_manager *c_output_manager_init(struct c_session *session, struct c_event_loop *loop) {
-  frames_done.pageflip = wl_surface_done_frames;
-  presented.pageflip = wp_presentation_presented;
-  buffer_released.pageflip = wl_buffer_released;
-
-
   struct c_output_manager *mgr = calloc(1, sizeof(*mgr));
   if (!mgr) {
     c_log_errno(C_LOG_ERROR, "failed to allocate c_output_manager");
@@ -427,11 +491,22 @@ struct c_output_manager *c_output_manager_init(struct c_session *session, struct
     }
   }
 
-  wl_surface.commit = on_wl_surface_commit;
-  wl_surface.destroy = on_wl_surface_destroy;
-  wl_surface_listen(&wl_surface, NULL);
-  wp_presentation.feedback = on_wp_presentation_feedback;
-  wp_presentation_listen(&wp_presentation, NULL);
+  mgr->wl_buffer_released.pageflip = wl_buffer_release_on_pageflip;
+
+  mgr->wl_surface_frames.pageflip = wl_surface_frames_done_on_pageflip;
+  mgr->wl_surface.commit = on_wl_surface_commit;
+  mgr->wl_surface.destroy = on_wl_surface_destroy;
+  wl_surface_listen(&mgr->wl_surface, mgr);
+
+  mgr->wp_presentation_feedback.pageflip = wp_presentation_presented_on_pageflip;
+  mgr->wp_presentation.feedback = on_wp_presentation_feedback;
+  wp_presentation_listen(&mgr->wp_presentation, mgr);
+
+  mgr->ext_image_copy_capture_frames.schedule = ext_image_copy_capture_frame_capture_on_schedule;
+  mgr->ext_image_copy_capture_frames.pageflip = ext_image_copy_capture_frame_ready_on_pageflip;
+  mgr->ext_image_copy_capture_frame_v1.capture = on_ext_image_copy_capture_frame_v1_capture;
+  mgr->ext_image_copy_capture_frame_v1.destroy = on_ext_image_copy_capture_frame_v1_destroy;
+  ext_image_copy_capture_frame_v1_listen(&mgr->ext_image_copy_capture_frame_v1, mgr);
 
   c_wl_interface_support("wl_drm", on_wl_drm_bind, mgr);
   c_wl_interface_support("wp_presentation", on_wp_presentation_bind, NULL);

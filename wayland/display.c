@@ -12,13 +12,11 @@
 #include "util/callback.h"
 
 #define MAX_INTERFACES 2048
-static const struct c_wl_interface *__interfaces[MAX_INTERFACES];
-static size_t                       __ninterfaces = 0;
+static const struct c_wl_interface *interfaces[MAX_INTERFACES];
+static size_t                       n_interfaces = 0;
 
-enum connection_event_notifiers {
-  C_WL_DISPLAY_ON_CONNECTION_NEW,
-  C_WL_DISPLAY_ON_CONNECTION_GONE,
-};
+static const struct c_wl_interface *supported_interfaces[MAX_INTERFACES];
+static size_t                       n_supported_interfaces = 0;
 
 struct c_wl_display {
 	char 	 socket_path[108];
@@ -85,13 +83,13 @@ error:
 }
 
 inline void c_wl_interface_add(const struct c_wl_interface *interface) {
-  assert(__ninterfaces < MAX_INTERFACES);
-  __interfaces[__ninterfaces++] = interface; 
+  assert(n_interfaces < MAX_INTERFACES);
+  interfaces[n_interfaces++] = interface; 
 }
 
 inline const struct c_wl_interface *c_wl_interface_get(const char *interface_name) {
-  for (size_t i = 0; i < __ninterfaces; i++) {
-    const struct c_wl_interface *interface = __interfaces[i];
+  for (size_t i = 0; i < n_interfaces; i++) {
+    const struct c_wl_interface *interface = interfaces[i];
     if (STREQ(interface_name, interface->name)) return interface;
   }
   return NULL;
@@ -99,16 +97,27 @@ inline const struct c_wl_interface *c_wl_interface_get(const char *interface_nam
 
 void c_wl_interface_support(const char *name, c_wl_interface_on_bind on_bind,
                             void *userdata) {
+  assert(n_supported_interfaces < MAX_INTERFACES);
+
   struct c_wl_interface *iface = (struct c_wl_interface *)c_wl_interface_get(name);
-  assert(iface);
+  if (!iface) {
+    c_log(C_LOG_ERROR, "%s interface not found", name);
+    return;
+  }
+
   iface->on_bind = on_bind;
   iface->on_bind_userdata = userdata;
-  iface->is_supported = 1;
+  supported_interfaces[n_supported_interfaces++] = iface;
 }
 
-size_t c_wl_interface_get_all(const struct c_wl_interface ***interfaces) {
-  *interfaces = __interfaces;
-  return __ninterfaces;
+size_t c_wl_interface_get_all(const struct c_wl_interface ***ifaces) {
+  *ifaces = interfaces;
+  return n_interfaces;
+};
+
+size_t c_wl_interface_get_supported(const struct c_wl_interface ***ifaces) {
+  *ifaces = supported_interfaces;
+  return n_supported_interfaces;
 };
 
 void c_wl_interface_add_listener(const char *name, void *l, void *userdata) {
@@ -136,6 +145,7 @@ C_EVENT_CALLBACK client_epoll_callback(struct c_event_loop *loop, int fd, void *
 out:
   switch (ret) {
     case DISPATCH_FATAL_ERR:
+      c_callback_notify_all(display->cb, c_wl_display_events, connection_gone, conn);
       c_list_remove(&display->connections, conn);
       c_wl_connection_free(conn);
       return C_EVENT_ERROR_FATAL;
@@ -145,6 +155,7 @@ out:
       return C_EVENT_OK;
 
     case DISPATCH_CLIENT_ERR:
+      c_callback_notify_all(display->cb, c_wl_display_events, connection_gone, conn);
       c_list_remove(&display->connections, conn);
       c_wl_connection_free(conn);
       return C_EVENT_ERROR_FD_GONE;
@@ -175,8 +186,13 @@ C_EVENT_CALLBACK server_epoll_callback(struct c_event_loop *loop, int fd, void *
   }
 
   c_list_push(display->connections, connection, 0);
+  c_callback_notify_all(display->cb, c_wl_display_events, connection_new, connection);
 
   return C_EVENT_OK;
+}
+
+void c_wl_display_listen(struct c_wl_display *display, struct c_wl_display_events *listeners, void *userdata) {
+  c_callback_add(display->cb, listeners, userdata);
 }
 
 struct c_wl_display *c_wl_display_init(struct c_event_loop *loop) {
@@ -216,8 +232,8 @@ void c_wl_display_free(struct c_wl_display *display) {
     c_list_destroy(display->connections);
   }
 
-  for (size_t i = 0; i < __ninterfaces; i++) {
-    const struct c_wl_interface *interface = __interfaces[i];
+  for (size_t i = 0; i < n_interfaces; i++) {
+    const struct c_wl_interface *interface = interfaces[i];
     if (interface->cb) c_list_destroy(interface->cb);
   }
     

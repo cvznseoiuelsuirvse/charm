@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #define CONCAT(a, b) a##b
 #define STREQ(s1, s2) (strcmp((s1), (s2)) == 0)
@@ -19,7 +20,7 @@
 
 #define CURSOR_INSIDE(px, py, x, y, w, h) (((x) <= (px) && (px) <= (x) + (w)) && ((y) <= (py) && (py) <= (y) + (h)))
 
-#define ENUM_FLAG(e) (1 << (e))
+#define ENUM_FLAG(e) ((uint64_t)1 << (e))
 
 void print_buffer(char *buffer, size_t buffer_len, FILE *stream);
 int set_nonblocking(int fd);
@@ -31,5 +32,6 @@ uint16_t swap_16(uint32_t value);
 int read_at(void *ptr, size_t size, size_t n, size_t offset, FILE *f);
 int64_t now_ms();
 int64_t now_us();
+int get_rdev(int fd, dev_t *dev_id);
 
 #endif

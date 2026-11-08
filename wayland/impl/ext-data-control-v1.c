@@ -66,7 +66,7 @@ int ext_data_control_source_v1_offer(struct c_wl_connection *conn, c_wl_args arg
   c_wl_string mime_type = args[1].s;
 
   if (data_source->mimes >= LENGTH(data_source->mimetypes))
-    c_wl_error_set_and_return(self->id, WL_DISPLAY_ERROR_IMPLEMENTATION, "too many mime types (max 32)");
+    c_wl_error_set_and_return(self->id, WL_DISPLAY_ERROR_IMPLEMENTATION, "too many mime types");
 
   data_source->mimetypes[data_source->mimes++] = strdup(mime_type);
   return 0;

@@ -66,7 +66,7 @@ def parse_event(interface_name: str, event: ET.Element, event_n: int, file_type:
     event_name = event.get("name")
 
     desc = next((c for c in event if c.tag == "description"), None)
-    if file_type == "h" and desc and desc.text:
+    if file_type == "h" and desc is not None and desc.text:
         s += f" /* {desc.text.strip()} */\n"
 
     args = [c for c in event if c.tag == "arg"]
@@ -117,9 +117,9 @@ def parse_events(interface_name: str, events: list[ET.Element], file_type: Liter
     for i, ev in enumerate(events):
         event = parse_event(interface_name, ev, i, file_type);
         if event.since and file_type == "h":
-            s+=f"#define C_{interface_name.upper()}_{event.name.upper()}_SINCE {event.since}\n\n"
+            s+=f"#define {interface_name.upper()}_{event.name.upper()}_SINCE {event.since}\n\n"
         if event.deprecated_since and file_type == "h":
-            s+=f"#define C_{interface_name.upper()}_{event.name.upper()}_DEPRECATED_SINCE {event.deprecated_since}\n\n"
+            s+=f"#define {interface_name.upper()}_{event.name.upper()}_DEPRECATED_SINCE {event.deprecated_since}\n\n"
         s+=event.repr
 
     return s
@@ -204,9 +204,9 @@ def parse_requests(interface: ET.Element, requests: list[ET.Element], file_type:
     if file_type == "h":
         for request in reqs:
             if request.since:
-                s+=f"#define C_{interface_name.upper()}_{request.name.upper()}_SINCE {request.since}\n\n"
+                s+=f"#define {interface_name.upper()}_{request.name.upper()}_SINCE {request.since}\n\n"
             if request.deprecated_since:
-                s+=f"#define C_{interface_name.upper()}_{request.name.upper()}_DEPRECATED_SINCE {request.deprecated_since}\n\n"
+                s+=f"#define {interface_name.upper()}_{request.name.upper()}_DEPRECATED_SINCE {request.deprecated_since}\n\n"
             s += request.func_decl + "\n"
 
         s+=f"struct {interface_name} {{\n"
@@ -253,11 +253,11 @@ def parse_enum(interface_name: str, enum: ET.Element) -> Enum:
 
             c_since = int(child.get("since", 0))
             if c_since:
-                s+=f"#define C_{interface_name.upper()}_{entry_name.upper()}_SINCE {c_since}\n"
+                s+=f"#define {interface_name.upper()}_{entry_name.upper()}_SINCE {c_since}\n"
 
             c_deprecated_since = int(child.get("deprecated-since", 0))
             if c_deprecated_since:
-                s+=f"#define C_{interface_name.upper()}_{entry_name.upper()}_DEPRECATED_SINCE {c_deprecated_since}\n"
+                s+=f"#define {interface_name.upper()}_{entry_name.upper()}_DEPRECATED_SINCE {c_deprecated_since}\n"
 
             s += f"  {basename.upper()}_{entry_name.upper()} = {child.get('value')},\n"
 
@@ -269,9 +269,9 @@ def parse_enums(interface_name: str, enums: list[ET.Element]) -> str:
     for e in enums:
         enum = parse_enum(interface_name, e)
         if enum.since:
-            s+=f"#define C_{interface_name.upper()}_{enum.name.upper()}_SINCE {enum.since}\n"
+            s+=f"#define {interface_name.upper()}_{enum.name.upper()}_SINCE {enum.since}\n"
         if enum.deprecated_since:
-            s+=f"#define C_{interface_name.upper()}_{enum.name.upper()}_DEPRECATED_SINCE {enum.deprecated_since}\n"
+            s+=f"#define {interface_name.upper()}_{enum.name.upper()}_DEPRECATED_SINCE {enum.deprecated_since}\n"
         s+= enum.repr+'\n'
     return s
 
@@ -310,7 +310,12 @@ def parse(xml_path: str, basename: str) -> None:
         f.write(f'#define {h_guard_name}\n\n')
 
         f.write('#include <stdint.h>\n')
-        f.write('#include "wayland/types.h"\n\n\n')
+        f.write('#include "wayland/types.h"\n')
+
+        if os.path.basename(basename) != "wayland":
+            f.write('#include "wayland/proto/wayland.h"\n')
+
+        f.write('\n\n')
 
         enums_s = []
         interfaces_s = []

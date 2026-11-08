@@ -14,6 +14,7 @@
 #include "render/shaders/solid-frag.h"
 #include "render/shaders/texture-frag.h"
 #include "render/shaders/textureext-frag.h"
+#include "render/framebuffer.h"
 
 #define VERT_POS_TOP_LEFT(vp)     vp.tl_x, -(vp.tl_y)
 #define VERT_POS_BOTTOM_LEFT(vp)  vp.bl_x, -(vp.bl_y)
@@ -42,9 +43,6 @@ struct vert_pos {
 	float br_x, br_y;
 	float tr_x, tr_y;
 };
-
-const char *asdfasdf = 
-"asdfasdf";
 
 static GLuint compile_shader(const char *shader_text, GLenum type) {
   GLuint shader = glCreateShader(type);
@@ -150,8 +148,6 @@ static int load_gl_exts(struct c_gles *gl) {
     c_log(C_LOG_WARNING, "GL_EXT_texture_format_BGRA8888 not supported");
   }
 
-  
-
   return 0;
 
 }
@@ -201,6 +197,10 @@ int c_gles_texture_from_raw(struct c_gles *gl, struct c_rawbuf *buf) {
     c_log_errno(C_LOG_ERROR, "failed to allocate c_gles_texture");
     return -1;
   }
+
+  texture->internal_format = internal_format;
+  texture->format = format;
+  texture->type = type;
 
   buf->texture = texture;
   texture->target = GL_TEXTURE_2D;
@@ -326,7 +326,59 @@ void c_gles_add_texture(struct c_gles *gl, struct c_output *output,
   glUniformMatrix3fv(transform_loc, 1, GL_FALSE, (GLfloat *)quad->transform);
 
 	glDrawArrays(GL_TRIANGLES, 0, 6);
+}
 
+int c_gles_gen_framebuffer(struct c_gles *gl, struct c_framebuffer *fb) {
+  int ret = 0;
+  GLenum status;
+  GLenum tex_target = GL_TEXTURE_2D;
+
+  glGenFramebuffers(1, &fb->fbo);
+  glBindFramebuffer(GL_FRAMEBUFFER, fb->fbo);
+
+  glGenTextures(1, &fb->texture);
+  glBindTexture(tex_target, fb->texture);
+
+  gl->proc.glEGLImageTargetTexture2DOES(tex_target, fb->egl_image);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, tex_target, fb->texture, 0);
+
+  if ((status = glCheckFramebufferStatus(GL_FRAMEBUFFER)) != GL_FRAMEBUFFER_COMPLETE) {
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    c_log(C_LOG_ERROR, "framebuffer incomplete: 0x%04X", status);
+    ret = 1;
+  }
+
+  glBindTexture(tex_target, 0);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+  return ret;
+}
+
+int c_gles_texture_to_fbo();
+int c_gles_blit_framebuffer(struct c_gles *gl, GLuint src_fbo, GLuint dst_fbo);
+int c_gles_read_pixels(struct c_gles *gl, GLuint fbo,
+                       uint32_t drm_format, GLint src_x, GLint src_y,
+                       GLsizei src_w, GLsizei src_h, void *data) {
+
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+  
+  GLint impl_format, impl_type;
+  glGetIntegerv(GL_IMPLEMENTATION_COLOR_READ_FORMAT, &impl_format);
+  glGetIntegerv(GL_IMPLEMENTATION_COLOR_READ_TYPE, &impl_type);
+
+  // GLenum internal_format, format, type;
+  // if (drm_fmt_to_gl_fmt(drm_format, &internal_format, &format, &type, 0) == -1) {
+  //   // c_log(C_LOG_WARNING, "unable to find corresponding GL formats for the DRM format 0x%"PRIX32);
+  //   // c_log(C_LOG_WARNING, "using default values");
+  // }
+
+
+  glReadPixels(src_x, src_y, src_w, src_h, impl_format, impl_type, data);
+
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+  return 0;
 }
 
 void c_gles_free(struct c_gles *gl) {

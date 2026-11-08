@@ -137,7 +137,7 @@ int zwp_linux_buffer_params_v1_create(struct c_wl_connection *conn, c_wl_args ar
   if (!buffer->dma)
     c_wl_error_set_and_return(
         self->id, ZWP_LINUX_BUFFER_PARAMS_V1_ERROR_INCOMPLETE,
-        "params are incomplete (no add requests were called)");
+        "params are incomplete (no add request was called)");
 
   struct c_dmabuf *dma = buffer->dma;
 

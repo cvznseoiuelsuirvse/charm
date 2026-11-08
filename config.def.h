@@ -31,15 +31,14 @@ static const char *cursor_theme   = "default";
 static const uint32_t cursor_size = 32;
 
 #define BACKGROUND1    0x000000ff
-#define BACKGROUND2    0x1a1a1aff
-#define BACKGROUND3    0x2f2f2fff
+#define BACKGROUND2    0x444444ff
 #define BACKGROUND4    0xffffffff
-#define BORDER_FOCUS   0x888888ff
-#define BORDER_UNFOCUS 0x333333ff
-#define BORDER_URGENT  BACKGROUND4
-#define FONT_FOCUS     BACKGROUND4
-#define FONT_UNFOCUS   0x777777ff
-#define FONT_URGENT    BACKGROUND1
+#define BORDER_UNFOCUS 0x444444ff
+#define BORDER_FOCUS   0x777777ff 
+#define BORDER_URGENT  0xffffffff 
+#define FONT_UNFOCUS   0x999999ff 
+#define FONT_FOCUS     0xf5f5f5ff 
+#define FONT_URGENT    0x000000ff    
 
 static const struct bar_config bar_cfg = {
   .font = {12, "Noto Sans Font Mono"},
@@ -49,7 +48,7 @@ static const struct bar_config bar_cfg = {
       .font_active         = COLOR_TO_BYTES(FONT_FOCUS),
       .font_inactive       = COLOR_TO_BYTES(FONT_UNFOCUS),
       .font_urgent         = COLOR_TO_BYTES(FONT_URGENT),
-      .background_active   = COLOR_TO_BYTES(BACKGROUND3),
+      .background_active   = COLOR_TO_BYTES(BACKGROUND2),
       .background_inactive = COLOR_TO_BYTES(BACKGROUND2),
       .background_urgent   = COLOR_TO_BYTES(BACKGROUND4),
   },

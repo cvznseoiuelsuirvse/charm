@@ -2,14 +2,12 @@
 #include <xf86drmMode.h>
 #include <EGL/egl.h>
 #include <unistd.h>
-#include <GLES2/gl2.h>
-#include <GLES2/gl2ext.h>
 #include <inttypes.h>
 #include <stdlib.h>
 
-#include "render/framebuffer.h"
-#include "render/gl/egl.h"
 #include "render/gl/gles.h"
+#include "render/gl/egl.h"
+#include "render/framebuffer.h"
 
 #include "util/log.h"
 
@@ -34,9 +32,9 @@ struct c_framebuffer *c_framebuffer_create(struct c_renderer *renderer,
 
   buf->drm_fd = drm_fd;
 
-  uint32_t format = DRM_FORMAT_XRGB8888;
+  buf->drm_format = DRM_FORMAT_XRGB8888;
 
-  struct gbm_bo *gbm_bo = gbm_bo_create(gbm_device, width, height, format, 
+  struct gbm_bo *gbm_bo = gbm_bo_create(gbm_device, width, height, buf->drm_format, 
       GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING);
   if (!gbm_bo) {
     c_log_errno(C_LOG_ERROR, "gbm_bo_create failed");
@@ -52,7 +50,7 @@ struct c_framebuffer *c_framebuffer_create(struct c_renderer *renderer,
   struct c_dmabuf dmabuf = {
     .width = width,
     .height = height,
-    .drm_format = format,
+    .drm_format = buf->drm_format,
     .modifier = gbm_bo_get_modifier(gbm_bo),
     .n_planes = gbm_bo_get_plane_count(gbm_bo),
   };
@@ -70,16 +68,16 @@ struct c_framebuffer *c_framebuffer_create(struct c_renderer *renderer,
   }
 
   int ret;
-  ret = drmModeAddFB2WithModifiers(drm_fd, width, height, format, handles,
+  ret = drmModeAddFB2WithModifiers(drm_fd, width, height, buf->drm_format, handles,
                                    pitches, offsets, modifier, &buf->drm_fb_id,
                                    DRM_MODE_FB_MODIFIERS);
 
   if (ret < 0) {
     c_log_errno(C_LOG_WARNING, "falling back to drmModeAddFB2. "
-        "drmModeAddFB2WithModifiers(format=0x%"PRIX32", modifier=0x%"PRIX64") failed", format, modifier[0]);
+        "drmModeAddFB2WithModifiers(format=0x%"PRIX32", modifier=0x%"PRIX64") failed", buf->drm_format, modifier[0]);
 
-    if (drmModeAddFB2(drm_fd, width, height, format, handles, pitches, offsets, &buf->drm_fb_id, 0) < 0) {
-      c_log_errno(C_LOG_ERROR, "drmModeAddFB2(format=0x%"PRIX32") failed", format);
+    if (drmModeAddFB2(drm_fd, width, height, buf->drm_format, handles, pitches, offsets, &buf->drm_fb_id, 0) < 0) {
+      c_log_errno(C_LOG_ERROR, "drmModeAddFB2(format=0x%"PRIX32") failed", buf->drm_format);
       success = 0;
       goto out;
 
@@ -97,27 +95,7 @@ struct c_framebuffer *c_framebuffer_create(struct c_renderer *renderer,
     goto out;
   }
  
-  GLenum status;
-  GLenum tex_target = GL_TEXTURE_2D;
-  
-  glGenFramebuffers(1, &buf->fbo);
-  glBindFramebuffer(GL_FRAMEBUFFER, buf->fbo);
-
-  glGenTextures(1, &buf->texture);
-  glBindTexture(tex_target, buf->texture);
-
-  renderer->gl->proc.glEGLImageTargetTexture2DOES(tex_target, buf->egl_image);
-  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, tex_target, buf->texture, 0);
-
-  if ((status = glCheckFramebufferStatus(GL_FRAMEBUFFER)) != GL_FRAMEBUFFER_COMPLETE) {
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    c_log(C_LOG_ERROR, "framebuffer incomplete: 0x%04X", status);
-    success = 0;
-    goto out;
-  }
-
-  glBindTexture(tex_target, 0);
-  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  success = !c_gles_gen_framebuffer(renderer->gl, buf);
 
 out:
   gbm_bo_destroy(gbm_bo);

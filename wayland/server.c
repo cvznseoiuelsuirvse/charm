@@ -247,14 +247,15 @@ static int handle_request(struct c_wl_connection *conn,
 
   int status = 0;
   int (*handler)(struct c_wl_connection *, c_wl_args, void *) = NULL;
+
   if (destructor == op && iface->cb) {
     struct c_callback *cb;
     c_list_for_each(iface->cb, cb) {
       void **handlers = cb->listeners;
       handler = handlers[op];
       if (handler) status = handler(conn, args, cb->userdata);
-      if (status) goto out;
       *handlers_called |= USER_HANDLER_D;
+      if (status) goto out;
     }
   }
 
@@ -270,8 +271,8 @@ static int handle_request(struct c_wl_connection *conn,
       void **handlers = cb->listeners;
       handler = handlers[op];
       if (handler) status = handler(conn, args, cb->userdata);
-      if (status) goto out;
       *handlers_called |= USER_HANDLER;
+      if (status) goto out;
     }
   }
 
