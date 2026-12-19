@@ -27,7 +27,6 @@
 #include "compositor/scene.h"
 
 #include "output/output.h"
-#include "output/drm/util.h"
 
 #include "cursor/cursor.h"
 
@@ -40,6 +39,8 @@
 #include "util/signal.h"
 #include "util/log.h"
 #include "util/mem.h"
+
+#include "fonts/fonts.h"
 
 #include "config.h"
 
@@ -254,7 +255,6 @@ struct tile_layout {
   } stack;
 };
 
-int get_fontpath(const char *font, char *fontpath, size_t size);
 uint32_t utf8_char(const char *s, size_t *i);
 size_t utf8_len(const char *s);
 void output_commit(struct c_output *output);
@@ -340,7 +340,7 @@ void bar_block_init(struct bar *bar, struct bar_block *block);
 void bar_block_update(struct bar_block *block);
 void bar_block_clear_text(struct bar *bar, struct bar_block *block);
 void bar_block_write_text(struct bar *bar, struct bar_block *block, const char *text, const uint32_t color[4]);
-void bar_create(struct c_output_mode *mode, double scale);
+int bar_create(struct c_output_mode *mode, double scale);
 
 C_EVENT_CALLBACK stdin_text(struct c_event_loop *loop, int fd, void *userdata);
 void signal_handler(int signal, void *userdata);
@@ -1976,7 +1976,7 @@ void bar_destroy() {
     free(block.text.buffer);
   }
 
-  if (bar->ft.face) FT_Done_Face(bar->ft.face);
+  if (bar->ft.face)    FT_Done_Face(bar->ft.face);
   if (bar->ft.library) FT_Done_FreeType(bar->ft.library);
 }
 
@@ -2125,7 +2125,7 @@ void bar_block_write_text(struct bar *bar, struct bar_block *block, const char *
 
 }
 
-void bar_create(struct c_output_mode *mode, double scale) {
+int bar_create(struct c_output_mode *mode, double scale) {
   struct bar *bar = &cuts.bar;
   FT_Error error = 0;
 
@@ -2138,26 +2138,30 @@ void bar_create(struct c_output_mode *mode, double scale) {
   }
 
   char font[512];
-  const char *default_font = "/usr/share/fonts/Adwaita/AdwaitaMono-Regular.ttf";
+  const char *default_font = "monospace";
+  const char *subfamily = bar->cfg->font.subfamily ? bar->cfg->font.subfamily : "Regular";
 
   int font_status = 0;
-  if ((font_status = get_fontpath(bar->cfg->font.name, font, 512)) != 0)
-    c_log(C_LOG_WARNING, "couldn't find '%s' font. falling back to '%s'", bar->cfg->font.name, default_font);
+  if ((font_status = fonts_find_fontpath(bar->cfg->font.family, subfamily, font, 512)) != 0) {
+    c_log(C_LOG_WARNING, "couldn't find '%s %s' font. falling back to '%s %s'",
+          bar->cfg->font.family,
+          subfamily,
+          default_font, "Regular");
+  }
 
   if ((error = FT_New_Face(bar->ft.library, font_status == 0 ? font : default_font, 0, &bar->ft.face))) {
     c_log(C_LOG_ERROR, "failed to create new face: %s", FT_Error_String(error));
-    goto ft_error;
+    return -1;
   }
 
   if ((error = FT_Set_Char_Size(bar->ft.face, 0, bar->cfg->font.size * 64, 96 * scale, 96 * scale))) {
     c_log(C_LOG_ERROR, "failed to set pixel sizes: %s" , FT_Error_String(error));
-    goto ft_error;
+    return -1;
   }
 
   FT_UInt glyph_index = FT_Get_Char_Index(bar->ft.face, 'a');
   FT_Load_Glyph(bar->ft.face, glyph_index, FT_LOAD_DEFAULT);
   FT_Render_Glyph(bar->ft.face->glyph, FT_RENDER_MODE_NORMAL);
-
 
   bar->glyph.spacing = 1;
 
@@ -2249,11 +2253,7 @@ void bar_create(struct c_output_mode *mode, double scale) {
     pen += is_bar_horizontal(bar) ? rect->width : rect->height;
   } 
 
-  return;
-
-ft_error:
-  bar_destroy();
-  quit(NULL);
+  return 0;
 }
 
 C_EVENT_CALLBACK stdin_text(struct c_event_loop *loop, int fd, void *userdata) {
@@ -2325,13 +2325,12 @@ void cleanup(int err) {
 }
 
 int main() {
-  int ret = 0;
+  int ret = 1;
   cuts.tag = 1 << 0;
   cuts.dnd.negotiated_actions = 0xff;
 
   c_signal_handler_add(SIGTERM, signal_handler, NULL);
   c_signal_handler_add(SIGINT, signal_handler, NULL);
-  c_signal_handler_add(SIGABRT, signal_handler, NULL);
 
   struct c_log_config cfg;
   cfg.level_mask = C_LOG_INFO | C_LOG_ERROR | C_LOG_WARNING;
@@ -2393,19 +2392,23 @@ int main() {
     struct c_output_mode *mode;
 
     c_list_for_each(output->modes, mode) {
-      if (mode->preferred)
-        preferred = mode;
-
       c_log(C_LOG_INFO, "   %s%dx%d@%.3fHz", mode->preferred ? "*" : " ",
             mode->width, mode->height, mode->refresh_rate);
+    }
+
+    c_list_for_each(output->modes, mode) {
+      if (mode->preferred)
+        preferred = mode;
 
       for (size_t i = 0; i < LENGTH(monitors); i++) {
         struct monitor_config *cfg = &monitors[i];
 
-        if (STREQ(cfg->name, output->name) ||
-            (cfg->width == mode->width && cfg->height == mode->height &&
-             cfg->refresh_rate == (uint32_t)mode->refresh_rate)) {
+        int same_output = cfg->name ? STREQ(cfg->name, output->name) : 1;
+        int same_mode = cfg->width == mode->width &&
+                        cfg->height == mode->height &&
+                        cfg->refresh_rate == (uint32_t)mode->refresh_rate;
 
+        if (same_output && same_mode) {
           double frac120f = cfg->scale * 120;
           int32_t frac120 = frac120f;
 
@@ -2420,12 +2423,12 @@ int main() {
           mon.x = cfg->x;
           mon.y = cfg->y;
 
-          c_log(C_LOG_DEBUG, "choosen config: %s x%.02f %dx%d@%dHz",
-                cfg->name, mon.scale, cfg->width, cfg->height,
-                cfg->refresh_rate);
+          c_log(C_LOG_DEBUG, "config selected: %s x%.02f %dx%d@%dHz",
+                cfg->name, mon.scale, mode->width, mode->height,
+                mode->refresh_rate);
 
           set_background(&mon, mode);
-          bar_create(mode, mon.scale);
+          if (bar_create(mode, mon.scale) == -1) goto out;
 
           c_output_set_mode(mgr, output, mode);
           goto mode_iter_end;
@@ -2435,8 +2438,7 @@ int main() {
 
     assert(preferred);
     set_background(&mon, preferred);
-    bar_create(preferred, mon.scale);
-
+    if (bar_create(preferred, mon.scale) == -1) goto out;
     c_output_set_mode(mgr, output, preferred);
 
 mode_iter_end:

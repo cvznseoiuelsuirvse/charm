@@ -115,7 +115,7 @@ static void collect_window_tree(struct c_window *window, struct c_wl_surface *su
   double S_y = 0;
   double S_w;
   double S_h;
-  get_surface_size(surface, &S_w, &S_h);
+  get_surface_logical_buf_size(surface, &S_w, &S_h);
 
   if (surface->viewport) {
     struct c_wp_viewport_state *vp = &surface->viewport->active;
@@ -146,6 +146,9 @@ static void collect_window_tree(struct c_window *window, struct c_wl_surface *su
   if (window && surface->xdg_surface) {
     double g_w = surface->xdg_surface->active.geo.width;
     double g_h = surface->xdg_surface->active.geo.height;
+
+    if (!g_w && !g_h) goto final;
+
     double g_x = surface->xdg_surface->active.geo.x;
     double g_y = surface->xdg_surface->active.geo.y;
 
@@ -154,13 +157,11 @@ static void collect_window_tree(struct c_window *window, struct c_wl_surface *su
 
     S_x = g_x;
     S_y = g_y;
-
-    if (g_w > 0 && g_h > 0) {
-      S_w = g_w;
-      S_h = g_h;
-    }
+    S_w = g_w;
+    S_h = g_h;
   }
 
+final:
   q.width = S_w * scale;
   q.height = S_h * scale;
 

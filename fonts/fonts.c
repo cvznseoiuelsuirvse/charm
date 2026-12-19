@@ -9,6 +9,14 @@
 #include "util/log.h"
 #include "util/helpers.h"
 
+#include "fonts/fontconfig.h"
+
+struct font {
+  char family[128];
+  char subfamily[128];
+  char path[256];
+};
+
 struct font_dir {
   uint32_t scaler_type;
   uint16_t num_tables;
@@ -81,26 +89,23 @@ static const char *name_id_to_string(enum FONT_NAME_RECORD_NAME_ID id) {
   }
 }
 
-static int read_name_table(FILE *f, size_t table_offset, size_t length, char *name,
-                       size_t name_size,
-                       enum FONT_NAME_RECORD_NAME_ID name_to_return) {
+static int read_font(FILE *f, size_t table_offset, size_t length, struct font *font) {
   struct font_name_table_header header;
   assert(length > sizeof(header));
 
   if (!read_at(&header, sizeof(header), 1, table_offset, f)) {
     c_log_errno(C_LOG_ERROR, "failed to read name table header");
-    goto error;
+    return 1;
   }
 
   to_var16(header, count);
   to_var16(header, string_offset);
 
-
   for (size_t i = 0; i < count; i++) {
     struct font_name_record record;
     if (!read_at(&record, sizeof(record), 1, table_offset + sizeof(header) + i * sizeof(record), f)) {
       c_log_errno(C_LOG_ERROR, "failed to read name record %zu", i);
-      goto error;
+      return 1;
     }
 
     to_var16(record, platform_id);
@@ -108,29 +113,40 @@ static int read_name_table(FILE *f, size_t table_offset, size_t length, char *na
     to_var16(record, length);
     to_var16(record, offset);
 
+    if (name_id != FONT_NAME_FONT_FAMILY && name_id != FONT_NAME_FONT_SUBFAMILY) continue;
+
     char buf[512];
+    assert(length <= sizeof(buf));
+
     if (!read_at(buf, 1, length, table_offset + string_offset + offset, f)) {
       c_log_errno(C_LOG_ERROR, "failed to read '%s' name string", name_id_to_string(name_id));
-      goto error;
+      return 1;
     }
 
-    if (name_id == name_to_return) {
-      if (platform_id == FONT_PLATFORM_MICROSOFT)
-        u16_to_string(buf, name, length);
-      else
-        b_to_string(buf, name, length);
 
-      assert(name_size > length);
-      return 0;
+    char *dst;
+    switch (name_id) {
+      case FONT_NAME_FONT_FAMILY:    
+        if (*font->family) continue;
+        dst = font->family;
+        break;
+
+      case FONT_NAME_FONT_SUBFAMILY: 
+        if (*font->subfamily) continue;
+        dst = font->subfamily;
+        break;
     }
 
+    if (platform_id == FONT_PLATFORM_MICROSOFT)
+      u16_to_string(buf, dst, length);
+    else
+      b_to_string(buf, dst, length);
   }
 
-error:
-  return 1;
+  return 0;
 }
 
-static int read_font_name(const char *path, char *fontname, size_t fontname_size) {
+static int get_font(const char *path, struct font *font) {
   FILE *f = fopen(path, "rb");
   if (!f) {
     c_log(C_LOG_ERROR, "failed to open %s\n", path);
@@ -163,8 +179,8 @@ static int read_font_name(const char *path, char *fontname, size_t fontname_size
     to_var32(table, length);
 
     if (STREQ(tag, "name")) {
-      ret = read_name_table(f, offset, length, fontname, fontname_size,
-                            FONT_NAME_FULLNAME);
+      ret = read_font(f, offset, length, font);
+      snprintf(font->path, sizeof(font->path), "%s", path);
       goto out;
     }
   }
@@ -174,67 +190,123 @@ out:
   return ret;
 }
 
-static int search_dir(const char *fonts_dir, const char *fontname, char *fontpath, size_t size) {
-  DIR *dirp = opendir(fonts_dir);
-  if (!dirp) {
-    c_log_errno(C_LOG_ERROR, "failed to open dir %s", fonts_dir);
-    return 1;
-  }
-
-  int ret = 1;
-  char next_path[size];
+static int walk_dir(const char *path, c_list *fonts) {
+  int ret = 0;
+  DIR *dirp = opendir(path);
+  if (!dirp) return ret;
 
   errno = 0;
   struct dirent *dir;
   while ((dir = readdir(dirp))) {
     if (STREQ(dir->d_name, ".") || STREQ(dir->d_name, "..")) continue;
+    char fullpath[256] = {0};
+    int fullpath_len = snprintf(fullpath, sizeof(fullpath), "%s/%s", path, dir->d_name);
 
     if (dir->d_type == DT_DIR) {
-      snprintf(next_path, sizeof(next_path), "%s/%s", fonts_dir, dir->d_name);
-      if (!(ret = search_dir(next_path, fontname, fontpath, size))) goto out;
+      if ((ret = walk_dir(fullpath, fonts))) goto out;
 
     } else if (dir->d_type == DT_REG) {
-      snprintf(next_path, sizeof(next_path), "%s/%s", fonts_dir, dir->d_name);
+      char *ext = fullpath + fullpath_len - 3;
 
-      size_t next_path_len = strlen(next_path);
-      next_path[next_path_len - 4] = 0;
-      char *file_ext = next_path + next_path_len - 3;
-
-      if (STREQ(file_ext, "ttf") || STREQ(file_ext, "otf")) {
-        next_path[next_path_len - 4] = '.';
-        char buf[512];
-
-        if (read_font_name(next_path, buf, sizeof(buf)) == 0) {
-          if (STREQ(fontname, buf)) {
-            snprintf(fontpath, size, "%s", next_path);
-            ret = 0;
-            goto out;
-          }
+      if (STREQ(ext, "ttf") || STREQ(ext, "otf")) {
+        struct font font = {0};
+        if (get_font(fullpath, &font)) {
+          c_log(C_LOG_ERROR, "failed to get '%s' font", fullpath);
+          ret = 1;
+          goto out;
         }
+
+        c_list_push(fonts, &font, sizeof(font));
       }
     }
   }
 
-  if (errno) c_log_errno(C_LOG_ERROR, "failed to read %s", fonts_dir);
+  if (errno) {
+    ret = 1;
+    c_log_errno(C_LOG_ERROR, "failed to read %s", path);
+  }
 
 out:
   closedir(dirp);
   return ret;
 }
 
-int get_fontpath(const char *font, char *fontpath, size_t size) {
-  const char *sys_fonts_dir = "/usr/share/fonts";
-  char local_fonts_dir[512];
+int fonts_find_fontpath(const char *family, const char *subfamily, char *out, size_t out_size) {
+  int ret = 1;
 
-  const char *homepath = getenv("HOME");
-  if (!homepath) {
-    c_log(C_LOG_ERROR, "couldn't get 'HOME' env var");
-    return 1;
+  struct fc_config cfg = {
+    .dirs = c_list_new(),
+    .aliases = c_map_new(32),
+  };
+
+  int error = fc_get_config(&cfg);
+  if (error == -1) {
+    c_log(C_LOG_ERROR, "failed to get font config (%d)", error);
+    goto out;
   }
-  snprintf(local_fonts_dir, sizeof(local_fonts_dir), "%s/.local/share/fonts", homepath);
 
-  if (search_dir(local_fonts_dir, font, fontpath, size) == 0) return 0;
-  if (search_dir(sys_fonts_dir, font, fontpath, size) == 0) return 0;
+  c_list *fonts = c_list_new();
+  char *dir;
+  c_list_for_each(cfg.dirs, dir) {
+    if (walk_dir(dir, fonts)) {
+      c_log(C_LOG_ERROR, "failed to walk '%s' directory", dir);
+      ret = 1;
+      goto out_no_selected;
+    }
+  }
 
-  return 1;
+  c_list *selected_group = NULL;
+
+  uint64_t k;
+  c_list *l;
+  c_map_for_each(cfg.aliases, k, l) {
+    if (hash_string(family) == k) {
+      c_log(C_LOG_DEBUG, "'%s' font group:", family);
+      char *name;
+      c_list_for_each(l, name) {
+        c_log(C_LOG_DEBUG, "  %s", name);
+      }
+      selected_group = l;
+      break;
+
+    } else {
+      c_list_destroy(l);
+    }
+  }
+
+  struct font *f;
+  if (selected_group) {
+    char *font;
+    c_list_for_each(selected_group, font) {
+      c_list_for_each(fonts, f) {
+        if (STREQ(f->family, font) && STREQ(f->subfamily, subfamily)) {
+          ret = 0;
+          snprintf(out, out_size, "%s", f->path);
+          c_log(C_LOG_INFO, "font selected: %s (%s)", f->family, f->subfamily);
+          goto out_with_selected;
+        }
+      }
+    }
+
+  } else {
+    c_list_for_each(fonts, f) {
+      if (STREQ(f->family, family) && STREQ(f->subfamily, subfamily)) {
+        ret = 0;
+        snprintf(out, out_size, "%s", f->path);
+        c_log(C_LOG_INFO, "font selected: %s (%s)", f->family, f->subfamily);
+        goto out_no_selected;
+      }
+    }
+  }
+
+out_with_selected:
+  c_list_destroy(selected_group);
+
+out_no_selected:
+  c_list_destroy(fonts);
+
+out:
+  c_list_destroy(cfg.dirs);
+  c_map_destroy(cfg.aliases);
+  return ret;
 }

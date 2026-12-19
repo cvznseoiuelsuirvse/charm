@@ -28,11 +28,11 @@ subdir('wayland')
 subdir('render')
 subdir('output')
 subdir('cursor')
+subdir('fonts')
 
 freetype_dep = dependency('freetype2')
 sources = [
   'cuts.c',
-  'fontenum.c',
 ]
 
 if not fs.exists('config.h')
@@ -52,6 +52,7 @@ executable('cuts',
     util_dep,
     wayland_dep,
     render_dep,
+    fonts_dep,
   ],
   install: true,
 )

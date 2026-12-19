@@ -25,7 +25,7 @@ struct c_wl_surface *surface_hit_test(struct c_window *window,
 
   double surf_x = 0, surf_y = 0;
   double surf_w, surf_h;
-  get_surface_size(surface, &surf_w, &surf_h);
+  get_surface_logical_buf_size(surface, &surf_w, &surf_h);
 
 
   if (window) {

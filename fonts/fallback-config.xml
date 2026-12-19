@@ -1,0 +1,117 @@
+<?xml version="1.0"?>
+<fontconfig>
+
+  <dir>/usr/share/fonts</dir>
+  <dir>/usr/local/share/fonts</dir>
+  <dir prefix="xdg">fonts</dir>
+  <dir>~/.fonts</dir>
+
+  <alias>
+    <family>monospace</family>
+    <prefer>
+      <family>Noto Sans Mono</family>
+      <family>DejaVu Sans Mono</family>
+      <family>Liberation Mono</family>
+      <family>Cousine</family>
+      <family>Inconsolata</family>
+      <family>Andale Mono</family>
+      <family>Courier New</family>
+      <family>Luxi Mono</family>
+      <family>Nimbus Mono PS</family>
+      <family>Nimbus Mono L</family>
+      <family>Courier</family>
+    </prefer>
+  </alias>
+
+  <alias>
+    <family>sans-serif</family>
+    <prefer>
+      <family>Noto Sans</family>
+      <family>DejaVu Sans</family>
+      <family>Liberation Sans</family>
+      <family>Arimo</family>
+      <family>Verdana</family>
+      <family>Arial</family>
+      <family>Helvetica</family>
+      <family>Nimbus Sans</family>
+      <family>Nimbus Sans L</family>
+      <family>Luxi Sans</family>
+      <family>Tahoma</family>
+    </prefer>
+  </alias>
+
+  <alias>
+    <family>serif</family>
+    <prefer>
+      <family>Noto Serif</family>
+      <family>DejaVu Serif</family>
+      <family>Liberation Serif</family>
+      <family>Tinos</family>
+      <family>Times New Roman</family>
+      <family>Nimbus Roman</family>
+      <family>Nimbus Roman No9 L</family>
+      <family>Luxi Serif</family>
+      <family>Times</family>
+    </prefer>
+  </alias>
+
+  <alias>
+    <family>system-ui</family>
+    <prefer>
+      <family>Cantarell</family>
+      <family>Noto Sans</family>
+      <family>DejaVu Sans</family>
+      <family>Liberation Sans</family>
+      <family>Segoe UI</family>
+    </prefer>
+  </alias>
+
+  <alias>
+    <family>emoji</family>
+    <prefer>
+      <family>Noto Color Emoji</family>
+      <family>Apple Color Emoji</family>
+      <family>Segoe UI Emoji</family>
+      <family>Twitter Color Emoji</family>
+      <family>EmojiOne Mozilla</family>
+      <family>Emoji Two</family>
+      <family>JoyPixels</family>
+      <family>Emoji One</family>
+      <family>Noto Emoji</family>
+      <family>Android Emoji</family>
+    </prefer>
+  </alias>
+
+  <alias>
+    <family>math</family>
+    <prefer>
+      <family>XITS Math</family>
+      <family>STIX Two Math</family>
+      <family>Cambria Math</family>
+      <family>Latin Modern Math</family>
+      <family>Minion Math</family>
+      <family>Lucida Math</family>
+      <family>Asana Math</family>
+    </prefer>
+  </alias>
+
+  <alias>
+    <family>cursive</family>
+    <prefer>
+      <family>ITC Zapf Chancery Std</family>
+      <family>Zapfino</family>
+      <family>Comic Sans MS</family>
+    </prefer>
+  </alias>
+
+  <alias>
+    <family>fantasy</family>
+    <prefer>
+      <family>Impact</family>
+      <family>Copperplate Gothic Std</family>
+      <family>Cooper Std</family>
+      <family>Bauhaus Std</family>
+    </prefer>
+  </alias>
+
+</fontconfig>

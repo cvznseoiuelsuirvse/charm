@@ -25,7 +25,7 @@
 void print_buffer(char *buffer, size_t buffer_len, FILE *stream);
 int set_nonblocking(int fd);
 int starts_with(const char *string, const char *prefix);
-uint32_t hash_string(char *string);
+uint32_t hash_string(const char *string);
 
 uint32_t swap_32(uint32_t value);
 uint16_t swap_16(uint32_t value);

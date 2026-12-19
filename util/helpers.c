@@ -32,7 +32,7 @@ int starts_with(const char *string, const char *prefix) {
   return strncmp(string, prefix, p_len) == 0;
 }
 
-uint32_t hash_string(char *string) {
+uint32_t hash_string(const char *string) {
   unsigned long hash = 5381;
   int c;
 

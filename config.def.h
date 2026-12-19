@@ -41,7 +41,7 @@ static const uint32_t cursor_size = 32;
 #define FONT_URGENT    0x000000ff    
 
 static const struct bar_config bar_cfg = {
-  .font = {12, "Noto Sans Font Mono"},
+  .font = {12, "monospace", NULL},
   .pos = BAR_TOP,
 
   .tag = {

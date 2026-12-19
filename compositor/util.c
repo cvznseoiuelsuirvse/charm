@@ -1,6 +1,5 @@
 #include "render/types.h"
 #include "wayland/impl/wayland.h"
-#include "wayland/impl/viewporter.h"
 #include "compositor/util.h"
 
 double get_surface_scale(struct c_wl_surface *surface) {
@@ -29,12 +28,4 @@ void get_surface_logical_buf_size(struct c_wl_surface *surface, double *width, d
     *width = surface->active.buffer->shm->width / scale;
     *height = surface->active.buffer->shm->height / scale;
   }
-}
-
-void get_surface_size(struct c_wl_surface *surface, double *width, double *height) {
-  double l_w, l_h;
-  get_surface_logical_buf_size(surface, &l_w, &l_h);
-
-  *width = l_w;
-  *height = l_h;
 }

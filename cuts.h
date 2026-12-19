@@ -29,7 +29,8 @@ enum bar_position {
 struct bar_config {
   struct {
     int size;
-    const char *name;
+    const char *family;
+    const char *subfamily;
   } font;
 
   struct {
