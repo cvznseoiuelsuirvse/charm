@@ -25,37 +25,37 @@ void *_c_malloc(size_t size, char *filepath, int line) {
   m->ref_count = 1;
 
   snprintf(m->loc, sizeof(m->loc), "%s:%d", filepath, line);
-  c_log(C_LOG_DEBUG, "new memory allocated (%zu bytes) at %p from %s", size, m + 1, m->loc);
+  chrm_log(CHRM_LOG_DEBUG, "new memory allocated (%zu bytes) at %p from %s", size, m + 1, m->loc);
 
   return m + 1; // == return (void *)m + sizeof(struct metadata)
 }
 
-void c_defer(void *data, void (*func)(void *)) {
+void chrm_defer(void *data, void (*func)(void *)) {
   struct metadata *m = (struct metadata *)data - 1;
-  c_log(C_LOG_DEBUG, "defer function for %p is set to %p", data, func);
+  chrm_log(CHRM_LOG_DEBUG, "defer function for %p is set to %p", data, func);
   m->defer = func;
 }
 
-void c_ref(void *data) {
+void chrm_ref(void *data) {
   struct metadata *m = (struct metadata *)data - 1;
   m->ref_count++;
-  c_log(C_LOG_DEBUG, "ref=%d %p (allocated from %s)", m->ref_count, data, m->loc);
+  chrm_log(CHRM_LOG_DEBUG, "ref=%d %p (allocated from %s)", m->ref_count, data, m->loc);
 }
 
 
-void c_unref(void *data) {
+void chrm_unref(void *data) {
   struct metadata *m = (struct metadata *)data - 1;
   m->ref_count--;
-  c_log(C_LOG_DEBUG, "unref=%d %p (allocated from %s)", m->ref_count, data, m->loc);
+  chrm_log(CHRM_LOG_DEBUG, "unref=%d %p (allocated from %s)", m->ref_count, data, m->loc);
   if (m->ref_count == 0) {
     if (m->defer) {
-      c_log(C_LOG_DEBUG, "deferring %p", m);
+      chrm_log(CHRM_LOG_DEBUG, "deferring %p", m);
       m->defer(data);
     }
     free((struct metadata *)data - 1);
   }
 }
 
-int c_get_refcount(void *data) {
+int chrm_get_refcount(void *data) {
   return data ? ((struct metadata *)data - 1)->ref_count : 0;
 }

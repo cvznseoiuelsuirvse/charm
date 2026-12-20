@@ -1,5 +1,5 @@
-#ifndef CUTS_FONTCFG_XML_PARSER_H
-#define CUTS_FONTCFG_XML_PARSER_H
+#ifndef CHARM_FONTCFG_XML_PARSER_H
+#define CHARM_FONTCFG_XML_PARSER_H
 
 #include <stdio.h>
 

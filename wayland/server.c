@@ -25,17 +25,17 @@
 #define IMPLEMENTATION_HANDLER 1 << 2
 
 static char            __error_msg[STRING_SIZE] = {0};
-static c_wl_int        __error_code = 0;
-static c_wl_object_id  __error_object_id = 0;
+static chrm_wl_int        __error_code = 0;
+static chrm_wl_object_id  __error_object_id = 0;
 static int        __serial = 1;
 
-struct c_wl_connection {
-	struct c_wl_display *display;
+struct chrm_wl_connection {
+	struct chrm_wl_display *display;
 	int 	     client_fd;
-	c_map     *objects;
-	c_bitmap 	*client_id_pool;
-	c_bitmap 	*server_id_pool;
-  struct c_wl_connection_event_listener *listener;
+	chrm_map     *objects;
+	chrm_bitmap 	*client_id_pool;
+	chrm_bitmap 	*server_id_pool;
+  struct chrm_wl_connection_event_listener *listener;
   void *listener_data;
 
   uint8_t buffer[BUFFER_SIZE];
@@ -56,12 +56,12 @@ struct message {
   uint8_t *data;
 };
 
-struct c_wl_callback {
-	c_wl_object_id callback_id;
-	c_wl_object_id target_id;
+struct chrm_wl_callback {
+	chrm_wl_object_id callback_id;
+	chrm_wl_object_id target_id;
 };
 
-static int connection_read(struct c_wl_connection *conn, uint8_t *buffer,
+static int connection_read(struct chrm_wl_connection *conn, uint8_t *buffer,
                            size_t buffer_size, int req_fds[MAX_CMSG_FDS],
                            size_t *n_req_fds) {
   char cmsg[CMSG_SPACE(sizeof(int) * MAX_CMSG_FDS)];
@@ -93,12 +93,12 @@ static int connection_read(struct c_wl_connection *conn, uint8_t *buffer,
   return n;
 }
 
-void c_wl_connection_callback_done(struct c_wl_connection *conn, c_wl_object_id id) {
-    wl_callback_done(conn, id, c_wl_serial());
-    c_wl_object_del(conn, id);
+void chrm_wl_connection_callback_done(struct chrm_wl_connection *conn, chrm_wl_object_id id) {
+    wl_callback_done(conn, id, chrm_wl_serial());
+    chrm_wl_object_del(conn, id);
 }
 
-int c_wl_connection_flush(struct c_wl_connection *conn) {
+int chrm_wl_connection_flush(struct chrm_wl_connection *conn) {
   int bytes_sent;
   int send_fds_size = conn->send_fd_n * sizeof(*conn->send_fds);
 
@@ -141,19 +141,19 @@ int c_wl_connection_flush(struct c_wl_connection *conn) {
     conn->buffer_size = remaining;
 
   } else {
-    c_log_errno(C_LOG_ERROR, "failed to flush messages");
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to flush messages");
   }
 
   return bytes_sent;
 }
 
-int c_wl_connection_post(struct c_wl_connection *conn, struct c_wl_message *msg, size_t nargs, ...) {
+int chrm_wl_connection_post(struct chrm_wl_connection *conn, struct chrm_wl_message *msg, size_t nargs, ...) {
   va_list args;
   va_start(args, nargs);
 
-  struct c_wl_object *object = c_wl_object_get(conn, msg->id);
+  struct chrm_wl_object *object = chrm_wl_object_get(conn, msg->id);
   if (!object) {
-    c_log(C_LOG_ERROR, "no objects registered with id %d", msg->id);
+    chrm_log(CHRM_LOG_ERROR, "no objects registered with id %d", msg->id);
     raise(SIGTERM);
   }
 
@@ -163,8 +163,8 @@ int c_wl_connection_post(struct c_wl_connection *conn, struct c_wl_message *msg,
   write_u16(tmp_buffer, &offset, msg->op);
   offset += sizeof(uint16_t);
 
-  union c_wl_arg wl_args[nargs];
-  c_wl_array *arr;
+  union chrm_wl_arg wl_args[nargs];
+  chrm_wl_array *arr;
   int event_fd = 0;
 
   for (size_t i = 0; i < nargs; i++) {
@@ -172,48 +172,48 @@ int c_wl_connection_post(struct c_wl_connection *conn, struct c_wl_message *msg,
 
     switch (c) {
     case 'i':
-      wl_args[i].i = va_arg(args, c_wl_int);
+      wl_args[i].i = va_arg(args, chrm_wl_int);
       write_i32(tmp_buffer, &offset, wl_args[i].i);
       break;
 
     case 'e':
-      wl_args[i].e = va_arg(args, c_wl_enum);
+      wl_args[i].e = va_arg(args, chrm_wl_enum);
       write_i32(tmp_buffer, &offset, wl_args[i].e);
       break;
 
     case 'f':
-      wl_args[i].f = va_arg(args, c_wl_fixed);
+      wl_args[i].f = va_arg(args, chrm_wl_fixed);
       write_i32(tmp_buffer, &offset, wl_args[i].f);
       break;
 
     case 'u':
-      wl_args[i].u = va_arg(args, c_wl_uint);
+      wl_args[i].u = va_arg(args, chrm_wl_uint);
       write_u32(tmp_buffer, &offset, wl_args[i].u);
       break;
 
     case 'o':
-      wl_args[i].o = va_arg(args, c_wl_object_id);
+      wl_args[i].o = va_arg(args, chrm_wl_object_id);
       write_u32(tmp_buffer, &offset, wl_args[i].o);
       break;
 
     case 'n':
-      wl_args[i].n = va_arg(args, c_wl_new_id);
+      wl_args[i].n = va_arg(args, chrm_wl_new_id);
       write_u32(tmp_buffer, &offset, wl_args[i].n);
       break;
 
     case 's':
-      snprintf(wl_args[i].s, sizeof(wl_args[i].s), "%s", va_arg(args, c_wl_string));
+      snprintf(wl_args[i].s, sizeof(wl_args[i].s), "%s", va_arg(args, chrm_wl_string));
       write_string(tmp_buffer, &offset, wl_args[i].s);
       break;
 
     case 'a':
-      arr = va_arg(args, c_wl_array*);
+      arr = va_arg(args, chrm_wl_array*);
       write_array(tmp_buffer, &offset, arr->data, arr->size);
       wl_args[i].a = arr;
       break;
 
     case 'F':
-      event_fd = va_arg(args, c_wl_fd);
+      event_fd = va_arg(args, chrm_wl_fd);
       wl_args[i].F = event_fd;
       break;
     }
@@ -222,11 +222,11 @@ int c_wl_connection_post(struct c_wl_connection *conn, struct c_wl_message *msg,
   *(uint16_t *)(tmp_buffer + 6) = offset;
 
   if (conn->buffer_size + offset >= sizeof(conn->buffer)) {
-    c_log(C_LOG_INFO, "not enough space in the connection buffer. flusing connection");
-    c_wl_connection_flush(conn);
+    chrm_log(CHRM_LOG_INFO, "not enough space in the connection buffer. flusing connection");
+    chrm_wl_connection_flush(conn);
   } else if (conn->send_fd_n + 1 >= sizeof(conn->send_fds)) {
-    c_log(C_LOG_INFO, "not enough space for new FDs to send. flusing connection");
-    c_wl_connection_flush(conn);
+    chrm_log(CHRM_LOG_INFO, "not enough space for new FDs to send. flusing connection");
+    chrm_wl_connection_flush(conn);
   }
 
   memcpy(conn->buffer + conn->buffer_size, tmp_buffer, offset);
@@ -234,23 +234,23 @@ int c_wl_connection_post(struct c_wl_connection *conn, struct c_wl_message *msg,
   if (event_fd)
     conn->send_fds[conn->send_fd_n++] = event_fd;
 
-  c_log_wl_event(conn, object, msg->event_name, wl_args, nargs, msg->signature);
+  chrm_log_wl_event(conn, object, msg->event_name, wl_args, nargs, msg->signature);
   return 0;
 }
 
-static int handle_request(struct c_wl_connection *conn,
-                          struct c_wl_object *object, c_wl_args args,
+static int handle_request(struct chrm_wl_connection *conn,
+                          struct chrm_wl_object *object, chrm_wl_args args,
                           uint16_t op, int *handlers_called) {
-  const struct c_wl_interface *iface = object->iface;
-  struct c_wl_request request = iface->requests[op];
+  const struct chrm_wl_interface *iface = object->iface;
+  struct chrm_wl_request request = iface->requests[op];
   int destructor = iface->destructor_request;
 
   int status = 0;
-  int (*handler)(struct c_wl_connection *, c_wl_args, void *) = NULL;
+  int (*handler)(struct chrm_wl_connection *, chrm_wl_args, void *) = NULL;
 
   if (destructor == op && iface->cb) {
-    struct c_callback *cb;
-    c_list_for_each(iface->cb, cb) {
+    struct chrm_callback *cb;
+    chrm_list_for_each(iface->cb, cb) {
       void **handlers = cb->listeners;
       handler = handlers[op];
       if (handler) status = handler(conn, args, cb->userdata);
@@ -266,8 +266,8 @@ static int handle_request(struct c_wl_connection *conn,
   }
 
   if (destructor != op && iface->cb) {
-    struct c_callback *cb;
-    c_list_for_each(iface->cb, cb) {
+    struct chrm_callback *cb;
+    chrm_list_for_each(iface->cb, cb) {
       void **handlers = cb->listeners;
       handler = handlers[op];
       if (handler) status = handler(conn, args, cb->userdata);
@@ -280,24 +280,24 @@ out:
   return status;
 }
 
-static int dispatch(struct c_wl_connection *conn, struct message_header *header, uint8_t *data, int **req_fds) {
+static int dispatch(struct chrm_wl_connection *conn, struct message_header *header, uint8_t *data, int **req_fds) {
 
-  struct c_wl_object *object = c_wl_object_get(conn, header->object_id);
+  struct chrm_wl_object *object = chrm_wl_object_get(conn, header->object_id);
   if (!object)
-    c_wl_error_set_and_return(header->object_id,
+    chrm_wl_error_set_and_return(header->object_id,
                               WL_DISPLAY_ERROR_INVALID_OBJECT,
                               "object %d is not registered", header->object_id);
 
-  const struct c_wl_interface *iface = object->iface;
+  const struct chrm_wl_interface *iface = object->iface;
   if (header->op > iface->n_requests)
-    c_wl_error_set_and_return(header->object_id, WL_DISPLAY_ERROR_INVALID_METHOD,
+    chrm_wl_error_set_and_return(header->object_id, WL_DISPLAY_ERROR_INVALID_METHOD,
                               "%s: method with op %d does not exist",
                               iface->name, header->op);
 
-  struct c_wl_request request = iface->requests[header->op];
+  struct chrm_wl_request request = iface->requests[header->op];
 
-  union c_wl_arg args[request.nargs + 1];
-  c_wl_array arr = {0};
+  union chrm_wl_arg args[request.nargs + 1];
+  chrm_wl_array arr = {0};
   args[0].o = header->object_id;
 
   size_t offset = HEADER_SIZE;
@@ -349,13 +349,13 @@ static int dispatch(struct c_wl_connection *conn, struct message_header *header,
     }
   }
 
-  c_log_wl_request(conn, object, &request, args);
+  chrm_log_wl_request(conn, object, &request, args);
 
 
   int handlers_called = 0;
   int status = handle_request(conn, object, args, header->op, &handlers_called);
   if (!handlers_called) {
-    c_log(C_LOG_ERROR, "%s.%s method not implemented", iface->name, request.name);
+    chrm_log(CHRM_LOG_ERROR, "%s.%s method not implemented", iface->name, request.name);
     return DISPATCH_FATAL_ERR;
   }
 
@@ -364,7 +364,7 @@ static int dispatch(struct c_wl_connection *conn, struct message_header *header,
 
 }
 
-int c_wl_connection_dispatch(struct c_wl_connection *conn) {
+int chrm_wl_connection_dispatch(struct chrm_wl_connection *conn) {
   int ret;
   uint8_t buffer[BUFFER_SIZE];
 
@@ -381,16 +381,16 @@ int c_wl_connection_dispatch(struct c_wl_connection *conn) {
   int buffer_offset = 0;
 
   size_t n_sync_requests = 0;
-  c_wl_object_id sync_requests[16] = {0};
+  chrm_wl_object_id sync_requests[16] = {0};
 
   while (buffer_offset < received) {
     if ((received - buffer_offset) < HEADER_SIZE) {
-      c_log(C_LOG_ERROR, "message at %d is too small");
+      chrm_log(CHRM_LOG_ERROR, "message at %d is too small");
       return DISPATCH_CLIENT_ERR;
     }
 
     if (msg_count > LENGTH(msgs)) {
-      c_log(C_LOG_ERROR, "too many messages received");
+      chrm_log(CHRM_LOG_ERROR, "too many messages received");
       return DISPATCH_CLIENT_ERR;
     }
 
@@ -403,15 +403,15 @@ int c_wl_connection_dispatch(struct c_wl_connection *conn) {
     size_t message_offset = HEADER_SIZE;
 
     if (header->object_id == 1 && header->op == 0) {
-      c_wl_object_id wl_callback_id = read_u32(buffer + buffer_offset, &message_offset);
+      chrm_wl_object_id wl_callback_id = read_u32(buffer + buffer_offset, &message_offset);
 
-      if (c_wl_object_get(conn, wl_callback_id))
-        c_wl_error_set_and_return(1, WL_DISPLAY_ERROR_INVALID_OBJECT,
+      if (chrm_wl_object_get(conn, wl_callback_id))
+        chrm_wl_error_set_and_return(1, WL_DISPLAY_ERROR_INVALID_OBJECT,
                                   "object %d already registered",
                                   wl_callback_id);
 
-      const struct c_wl_interface *iface = c_wl_interface_get("wl_callback"); 
-      c_wl_object_add(conn, wl_callback_id, iface->version, iface, NULL);
+      const struct chrm_wl_interface *iface = chrm_wl_interface_get("wl_callback"); 
+      chrm_wl_object_add(conn, wl_callback_id, iface->version, iface, NULL);
       sync_requests[n_sync_requests++] = wl_callback_id;
       dispatch(conn, header, buffer+buffer_offset, 0);
       goto iter_end;
@@ -436,20 +436,20 @@ iter_end:
   }
 
   for (size_t i = 0; i < n_sync_requests; i++)
-    c_wl_connection_callback_done(conn, sync_requests[i]);
+    chrm_wl_connection_callback_done(conn, sync_requests[i]);
 
 out:
   return ret;
 }
 
-struct c_wl_object *c_wl_object_add(struct c_wl_connection *conn, c_wl_new_id id,
-                    uint32_t version, const struct c_wl_interface *interface,
+struct chrm_wl_object *chrm_wl_object_add(struct chrm_wl_connection *conn, chrm_wl_new_id id,
+                    uint32_t version, const struct chrm_wl_interface *interface,
                     void *data) {
 
-  if (c_wl_object_get(conn, id)) return NULL;
+  if (chrm_wl_object_get(conn, id)) return NULL;
   assert(interface);
 
-  struct c_wl_object new_object = {
+  struct chrm_wl_object new_object = {
     .conn = conn,
     .version = version,
     .iface = interface,
@@ -458,90 +458,90 @@ struct c_wl_object *c_wl_object_add(struct c_wl_connection *conn, c_wl_new_id id
   };
 
   if (0 < id && id < 0xFF000000) {
-    c_bitmap_set(conn->client_id_pool, id - 1);
+    chrm_bitmap_set(conn->client_id_pool, id - 1);
 
-  } else if (id == C_WL_OBJECT_NEW_SERVER_ID) {
-    c_wl_object_id free_id = c_bitmap_get_free(conn->server_id_pool);
-    c_bitmap_set(conn->server_id_pool, free_id);
+  } else if (id == CHRM_WL_OBJECT_NEW_SERVER_ID) {
+    chrm_wl_object_id free_id = chrm_bitmap_get_free(conn->server_id_pool);
+    chrm_bitmap_set(conn->server_id_pool, free_id);
     id = free_id + 0xFF000000;
 
   } else {
-    c_bitmap_set(conn->server_id_pool, id - 1);
+    chrm_bitmap_set(conn->server_id_pool, id - 1);
   }
 
   new_object.id = id;
-  c_log(C_LOG_DEBUG, "add %s#%lu", interface->name, id);
-  return c_map_set(conn->objects, id, &new_object, sizeof(new_object));
+  chrm_log(CHRM_LOG_DEBUG, "add %s#%lu", interface->name, id);
+  return chrm_map_set(conn->objects, id, &new_object, sizeof(new_object));
 }
 
-inline struct c_wl_object *c_wl_object_get(struct c_wl_connection *conn, c_wl_object_id id) {
-  return c_map_get(conn->objects, id);
+inline struct chrm_wl_object *chrm_wl_object_get(struct chrm_wl_connection *conn, chrm_wl_object_id id) {
+  return chrm_map_get(conn->objects, id);
 }
 
-int c_wl_object_del(struct c_wl_connection *conn, c_wl_object_id id) {
-  struct c_wl_object *o = c_map_get(conn->objects, id);
+int chrm_wl_object_del(struct chrm_wl_connection *conn, chrm_wl_object_id id) {
+  struct chrm_wl_object *o = chrm_map_get(conn->objects, id);
   if (!o) return 1;
   
-  c_log(C_LOG_DEBUG, "del %s#%lu", o->iface->name, id);
+  chrm_log(CHRM_LOG_DEBUG, "del %s#%lu", o->iface->name, id);
   if (o->data) {
-    c_unref(o->data);
+    chrm_unref(o->data);
   }
 
-  c_map_remove(conn->objects, id);
+  chrm_map_remove(conn->objects, id);
   if (id < 0xFF000000) {
     wl_display_delete_id(conn, 1, id);
-    c_bitmap_unset(conn->client_id_pool, id - 1);
+    chrm_bitmap_unset(conn->client_id_pool, id - 1);
   } else {
-    c_bitmap_unset(conn->server_id_pool, id - 0xFF000000);
+    chrm_bitmap_unset(conn->server_id_pool, id - 0xFF000000);
   }
 
   return 0;
 }
 
-struct c_wl_connection *c_wl_connection_init(int client_fd, struct c_wl_display *display) {
-  struct c_wl_connection *conn = calloc(1, sizeof(* conn));
+struct chrm_wl_connection *chrm_wl_connection_init(int client_fd, struct chrm_wl_display *display) {
+  struct chrm_wl_connection *conn = calloc(1, sizeof(* conn));
   if (!conn) {
-    c_log(C_LOG_ERROR, "failed to allocate new connection");
+    chrm_log(CHRM_LOG_ERROR, "failed to allocate new connection");
     return NULL;
   }
 
-  conn->objects = c_map_new(1024);
-  conn->client_id_pool = c_bitmap_new(1024 * 4);
-  conn->server_id_pool = c_bitmap_new(1024 * 4);
+  conn->objects = chrm_map_new(1024);
+  conn->client_id_pool = chrm_bitmap_new(1024 * 4);
+  conn->server_id_pool = chrm_bitmap_new(1024 * 4);
   conn->client_fd = client_fd;
   conn->display = display;
 
-  const struct c_wl_interface *iface = c_wl_interface_get("wl_display");
-  c_wl_object_add(conn, 1, iface->version, iface, NULL);
+  const struct chrm_wl_interface *iface = chrm_wl_interface_get("wl_display");
+  chrm_wl_object_add(conn, 1, iface->version, iface, NULL);
 
   return conn;
 }
 
-struct c_wl_display *c_wl_connection_get_display(struct c_wl_connection *conn) {
+struct chrm_wl_display *chrm_wl_connection_get_display(struct chrm_wl_connection *conn) {
   return conn->display;
 }
 
-struct c_map *c_wl_connection_get_objects(struct c_wl_connection *conn) {
+struct chrm_map *chrm_wl_connection_get_objects(struct chrm_wl_connection *conn) {
   return conn->objects;
 }
 
-int c_wl_connection_free(struct c_wl_connection *conn) {
+int chrm_wl_connection_free(struct chrm_wl_connection *conn) {
   for (int i = conn->objects->size - 1; i >= 0; i--) {
-    struct c_map_pair *mp = conn->objects->pairs[i];
+    struct chrm_map_pair *mp = conn->objects->pairs[i];
 
     while (mp) {
-      struct c_map_pair *next = mp->next;
-      struct c_wl_object *object = mp->value;
+      struct chrm_map_pair *next = mp->next;
+      struct chrm_wl_object *object = mp->value;
 
-      c_log(C_LOG_DEBUG, "(%p) destroying %s#%lu object. data=%p", conn,
+      chrm_log(CHRM_LOG_DEBUG, "(%p) destroying %s#%lu object. data=%p", conn,
             object->iface->name, object->id, object->data);
 
       if (object->iface->destructor_request >= 0) {
-        c_wl_arg arg = {.o = object->id};
+        chrm_wl_arg arg = {.o = object->id};
         int handlers_called = 0;
         handle_request(conn, object, &arg, object->iface->destructor_request, &handlers_called);
         if (!((USER_HANDLER_D | IMPLEMENTATION_HANDLER) & handlers_called)) {
-          c_log(C_LOG_DEBUG, "no destructor for %s", object->iface->name);
+          chrm_log(CHRM_LOG_DEBUG, "no destructor for %s", object->iface->name);
           goto unref;
         }
 
@@ -550,7 +550,7 @@ int c_wl_connection_free(struct c_wl_connection *conn) {
 
 unref:
       if (object->data) {
-        c_unref(object->data);
+        chrm_unref(object->data);
       }
 
 iter_end:
@@ -558,16 +558,16 @@ iter_end:
     }
   }
 
-  c_map_destroy(conn->objects);
+  chrm_map_destroy(conn->objects);
 
-  c_bitmap_destroy(conn->client_id_pool);
-  c_bitmap_destroy(conn->server_id_pool);
+  chrm_bitmap_destroy(conn->client_id_pool);
+  chrm_bitmap_destroy(conn->server_id_pool);
   free(conn);
   return 0;
 }
 
 
-int _c_wl_error_set(c_wl_object_id object_id, c_wl_int code, c_wl_string msg, ...) {
+int _c_wl_error_set(chrm_wl_object_id object_id, chrm_wl_int code, chrm_wl_string msg, ...) {
   __error_code = code;
   __error_object_id = object_id;
   
@@ -578,7 +578,7 @@ int _c_wl_error_set(c_wl_object_id object_id, c_wl_int code, c_wl_string msg, ..
   return -1;
 }
 
-void c_wl_error_send(struct c_wl_connection *conn) {
+void chrm_wl_error_send(struct chrm_wl_connection *conn) {
   wl_display_error(conn, 1, __error_object_id, __error_code, __error_msg);
   *__error_msg = 0;
   __error_code = 0;
@@ -586,7 +586,7 @@ void c_wl_error_send(struct c_wl_connection *conn) {
 }
 
 
-inline int c_wl_serial() {
+inline int chrm_wl_serial() {
   __serial %= (1 << 31);
   return __serial++;
 }

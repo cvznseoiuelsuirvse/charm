@@ -4,22 +4,22 @@
 #include "list.h"
 #include "log.h"
 
-c_list *c_list_new() {
-  c_list *l = calloc(1, sizeof(*l));
+chrm_list *chrm_list_new() {
+  chrm_list *l = calloc(1, sizeof(*l));
   if (l == NULL) {
-    c_log_errno(C_LOG_ERROR, "calloc failed");
+    chrm_log_errno(CHRM_LOG_ERROR, "calloc failed");
     return NULL;
   }
   l->size = 0;
   return l;
 }
 
-static c_list *c_list_new2(void *data, size_t data_size) {
-  c_list *l = c_list_new();
+static chrm_list *chrm_list_new2(void *data, size_t data_size) {
+  chrm_list *l = chrm_list_new();
   if (data_size > 0) {
     l->data = calloc(1, data_size);
     if (!l->data) {
-      c_log_errno(C_LOG_ERROR, "calloc failed");
+      chrm_log_errno(CHRM_LOG_ERROR, "calloc failed");
       return NULL;
     }
     memcpy(l->data, data, data_size);
@@ -30,9 +30,9 @@ static c_list *c_list_new2(void *data, size_t data_size) {
   return l;
 }
 
-void c_list_destroy(c_list *l) {
+void chrm_list_destroy(chrm_list *l) {
   while (l) {
-    c_list *next = l->next;
+    chrm_list *next = l->next;
     if (l->copied)
       free(l->data);
     free(l);
@@ -40,17 +40,17 @@ void c_list_destroy(c_list *l) {
   }
 }
 
-void *c_list_push(c_list *l, void *data, size_t data_size) {
+void *chrm_list_push(chrm_list *l, void *data, size_t data_size) {
   l->size++;
   for (; l->next; l = l->next);
 
-  l->next = c_list_new();
+  l->next = chrm_list_new();
   l->next->prev = l;
 
   if (data_size > 0) {
     l->data = calloc(1, data_size);
     if (!l->data) {
-      c_log_errno(C_LOG_ERROR, "calloc failed");
+      chrm_log_errno(CHRM_LOG_ERROR, "calloc failed");
       return NULL;
     }
     memcpy(l->data, data, data_size);
@@ -61,8 +61,8 @@ void *c_list_push(c_list *l, void *data, size_t data_size) {
   return l->data;
 }
 
-void *c_list_insert(c_list **head, uint32_t i, void *data, size_t data_size) {
-  c_list *l = *head;
+void *chrm_list_insert(chrm_list **head, uint32_t i, void *data, size_t data_size) {
+  chrm_list *l = *head;
   if (i > l->size) return NULL;
 
   (*head)->size++;
@@ -71,7 +71,7 @@ void *c_list_insert(c_list **head, uint32_t i, void *data, size_t data_size) {
     if (ii == i) break;
     
   if (!l->prev && l->next) {  // first
-    c_list *new = c_list_new2(data, data_size);
+    chrm_list *new = chrm_list_new2(data, data_size);
     new->size = l->size;
     new->next = l;
     l->prev = new;
@@ -79,7 +79,7 @@ void *c_list_insert(c_list **head, uint32_t i, void *data, size_t data_size) {
     return new->data;
 
   } else if (l->prev && l->next) {  // middle
-    c_list *new = c_list_new2(data, data_size);
+    chrm_list *new = chrm_list_new2(data, data_size);
     new->prev = l->prev;
     new->next = l;
     l->prev->next = new;
@@ -89,15 +89,15 @@ void *c_list_insert(c_list **head, uint32_t i, void *data, size_t data_size) {
 
   // last
   (*head)->size--;
-  return c_list_push(*head, data, data_size);
+  return chrm_list_push(*head, data, data_size);
 }
 
-void *c_list_insert2(c_list **head, c_list *node, void *data, size_t data_size) {
-  c_list *l = node;
+void *chrm_list_insert2(chrm_list **head, chrm_list *node, void *data, size_t data_size) {
+  chrm_list *l = node;
   (*head)->size++;
     
   if (!l->prev && l->next) {  // first
-    c_list *new = c_list_new2(data, data_size);
+    chrm_list *new = chrm_list_new2(data, data_size);
     new->size = l->size;
     new->next = l;
     l->prev = new;
@@ -105,7 +105,7 @@ void *c_list_insert2(c_list **head, c_list *node, void *data, size_t data_size) 
     return new->data;
 
   } else if (l->prev && l->next) {  // middle
-    c_list *new = c_list_new2(data, data_size);
+    chrm_list *new = chrm_list_new2(data, data_size);
     new->prev = l->prev;
     new->next = l;
     l->prev->next = new;
@@ -115,11 +115,11 @@ void *c_list_insert2(c_list **head, c_list *node, void *data, size_t data_size) 
 
   // last
   (*head)->size--;
-  return c_list_push(*head, data, data_size);
+  return chrm_list_push(*head, data, data_size);
 }
 
-void c_list_remove(c_list **head, void *data) {
-  c_list *l = *head;
+void chrm_list_remove(chrm_list **head, void *data) {
+  chrm_list *l = *head;
 
   for (; l; l = l->next) {
     if (l->data == data) {
@@ -147,7 +147,7 @@ void c_list_remove(c_list **head, void *data) {
   }
 }
 
-void *c_list_get(c_list *l, uint32_t index) {
+void *chrm_list_get(chrm_list *l, uint32_t index) {
   for (uint32_t i = 0; l->next; l = l->next, i++) {
     if (i == index) {
       return l->data;
@@ -157,7 +157,7 @@ void *c_list_get(c_list *l, uint32_t index) {
   return NULL;
 }
 
-int c_list_idx(c_list *l, void *data) {
+int chrm_list_idx(chrm_list *l, void *data) {
   for (int i = 0; l->next; l = l->next, i++) {
     if (l->data == data) {
       return i;
@@ -167,11 +167,11 @@ int c_list_idx(c_list *l, void *data) {
   return -1;
 }
 
-void c_list_clear(c_list *l) {
-  c_list *next = l;
+void chrm_list_clear(chrm_list *l) {
+  chrm_list *next = l;
 
   while (next) {
-    c_list *_next = next->next;
+    chrm_list *_next = next->next;
 
     if (next->copied && next->data)
       free(next->data);

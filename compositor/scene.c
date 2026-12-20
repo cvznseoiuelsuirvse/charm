@@ -14,26 +14,26 @@
 #include "util/log.h"
 #include "util/mem.h"
 
-struct c_scene {
-	c_list *nodes; // struct c_scene_node *
+struct chrm_scene {
+	chrm_list *nodes; // struct chrm_scene_node *
   uint32_t z_state[5];
 };
-struct c_output_events output_events;
+struct chrm_output_events output_events;
 
-static void unref_window_quads(struct c_scene_node *node) {
-  struct c_renderer_quad *quad;
-  c_list_for_each(node->quads, quad)
-    c_unref(quad->buffer);
+static void unref_window_quads(struct chrm_scene_node *node) {
+  struct chrm_renderer_quad *quad;
+  chrm_list_for_each(node->quads, quad)
+    chrm_unref(quad->buffer);
 }
 
-static void ref_window_quads(struct c_scene_node *node) {
-  struct c_renderer_quad *quad;
-  c_list_for_each(node->quads, quad)
-    c_ref(quad->buffer);
+static void ref_window_quads(struct chrm_scene_node *node) {
+  struct chrm_renderer_quad *quad;
+  chrm_list_for_each(node->quads, quad)
+    chrm_ref(quad->buffer);
 }
 
-static void create_surface_quad(struct c_scene_surface *surface, struct c_renderer_quad *quad) {
-  quad->type = C_RENDERER_BUFFER;
+static void create_surface_quad(struct chrm_scene_surface *surface, struct chrm_renderer_quad *quad) {
+  quad->type = CHRM_RENDERER_BUFFER;
 
   quad->x = surface->x;
   quad->y = surface->y;
@@ -43,13 +43,13 @@ static void create_surface_quad(struct c_scene_surface *surface, struct c_render
   matrix3_new(quad->transform);
 }
 
-static void create_buffer_quad(struct c_scene_buffer *buffer, struct c_renderer_quad *quad) {
-  struct c_rawbuf *rawbuf;
+static void create_buffer_quad(struct chrm_scene_buffer *buffer, struct chrm_renderer_quad *quad) {
+  struct chrm_rawbuf *rawbuf;
   if (quad->buffer)
      rawbuf = quad->buffer;
 
   else
-     rawbuf = c_malloc(sizeof(*rawbuf));
+     rawbuf = chrm_malloc(sizeof(*rawbuf));
 
   rawbuf->width  = buffer->width;
   rawbuf->height = buffer->height;
@@ -57,9 +57,9 @@ static void create_buffer_quad(struct c_scene_buffer *buffer, struct c_renderer_
   rawbuf->format = DRM_FORMAT_ABGR8888;
   rawbuf->base_ptr = buffer->buffer;
 
-  quad->type = C_RENDERER_BUFFER;
+  quad->type = CHRM_RENDERER_BUFFER;
   quad->buffer = rawbuf;
-  quad->buffer_type = C_BUFFER_RAW;
+  quad->buffer_type = CHRM_BUFFER_RAW;
 
   quad->x = buffer->x;
   quad->y = buffer->y;
@@ -70,8 +70,8 @@ static void create_buffer_quad(struct c_scene_buffer *buffer, struct c_renderer_
   matrix3_new(quad->transform);
 }
 
-static void create_rect_quad(struct c_scene_rect *rect, struct c_renderer_quad *quad) {
-  quad->type = C_RENDERER_SOLID;
+static void create_rect_quad(struct chrm_scene_rect *rect, struct chrm_renderer_quad *quad) {
+  quad->type = CHRM_RENDERER_SOLID;
   quad->x = rect->x;
   quad->y = rect->y;
   quad->width = rect->width;
@@ -83,22 +83,22 @@ static void create_rect_quad(struct c_scene_rect *rect, struct c_renderer_quad *
   quad->color[3] = rect->color[3] / 255.0f;
 }
 
-static void collect_window_tree(struct c_window *window, struct c_wl_surface *surface,
+static void collect_window_tree(struct chrm_window *window, struct chrm_wl_surface *surface,
                         double scale, double x, double y,
-                        c_list *quads) {
+                        chrm_list *quads) {
   if (!surface || !surface->active.buffer) return;
-  struct c_wl_buffer *buffer = surface->active.buffer;
+  struct chrm_wl_buffer *buffer = surface->active.buffer;
 
-  struct c_renderer_quad q = {
-    .type = C_RENDERER_BUFFER,
+  struct chrm_renderer_quad q = {
+    .type = CHRM_RENDERER_BUFFER,
   };
 
   if (buffer->dma) {
     q.buffer = buffer->dma;
-    q.buffer_type = C_BUFFER_DMA;
+    q.buffer_type = CHRM_BUFFER_DMA;
   } else {
     q.buffer = buffer->shm;
-    q.buffer_type = C_BUFFER_RAW;
+    q.buffer_type = CHRM_BUFFER_RAW;
   }
   q.x = x;
   q.y = y;
@@ -118,7 +118,7 @@ static void collect_window_tree(struct c_window *window, struct c_wl_surface *su
   get_surface_logical_buf_size(surface, &S_w, &S_h);
 
   if (surface->viewport) {
-    struct c_wp_viewport_state *vp = &surface->viewport->active;
+    struct chrm_wp_viewport_state *vp = &surface->viewport->active;
     if (vp->src.width > 0 && vp->src.height > 0) {
       s_x = vp->src.x;
       s_y = vp->src.y;
@@ -165,14 +165,14 @@ final:
   q.width = S_w * scale;
   q.height = S_h * scale;
 
-  c_log(C_LOG_DEBUG, "parent=%d surface#%d (%d) w:%d h:%d x:%f y:%f", window ? 1 : 0, surface->obj->id,
+  chrm_log(CHRM_LOG_DEBUG, "parent=%d surface#%d (%d) w:%d h:%d x:%f y:%f", window ? 1 : 0, surface->obj->id,
         surface->role, q.width, q.height, q.x, q.y);
 
-  c_list_push(quads, &q, sizeof(q));
+  chrm_list_push(quads, &q, sizeof(q));
 
   if (surface->children) {
-    struct c_wl_subsurface *ss;
-    c_list_for_each(surface->children, ss) {
+    struct chrm_wl_subsurface *ss;
+    chrm_list_for_each(surface->children, ss) {
       collect_window_tree(NULL, ss->surface, scale,
                           q.x + (ss->x - S_x) * scale,
                           q.y + (ss->y - S_y) * scale, quads);
@@ -180,8 +180,8 @@ final:
   }
 
   if (surface->xdg_surface && surface->xdg_surface->children) {
-    struct c_xdg_surface *xs;
-    c_list_for_each(surface->xdg_surface->children, xs) {
+    struct chrm_xdg_surface *xs;
+    chrm_list_for_each(surface->xdg_surface->children, xs) {
       collect_window_tree(NULL, xs->surface, scale,
                           q.x + (xs->popup.x - xs->active.geo.x) * scale,
                           q.y + (xs->popup.y - xs->active.geo.y) * scale, quads);
@@ -190,28 +190,28 @@ final:
 }
 
 
-static int on_redraw(struct c_output_manager *mgr, struct c_output *output, void *userdata) {
-  struct c_scene *scene = userdata;
-  c_renderer_begin(mgr->renderer, output);
+static int on_redraw(struct chrm_output_manager *mgr, struct chrm_output *output, void *userdata) {
+  struct chrm_scene *scene = userdata;
+  chrm_renderer_begin(mgr->renderer, output);
 
-  struct c_scene_node *node;
-  c_list_for_each(scene->nodes, node) {
+  struct chrm_scene_node *node;
+  chrm_list_for_each(scene->nodes, node) {
     if (!node->is_visible) continue;
 
-    if (node->type == C_SCENE_NODE_WINDOW) {
-      struct c_renderer_quad *quad;
-      c_list_for_each(node->quads, quad) {
-        c_renderer_draw(mgr->renderer, output, quad);
+    if (node->type == CHRM_SCENE_NODE_WINDOW) {
+      struct chrm_renderer_quad *quad;
+      chrm_list_for_each(node->quads, quad) {
+        chrm_renderer_draw(mgr->renderer, output, quad);
       }
 
-    } else if (node->type == C_SCENE_NODE_SURFACE) {
-      struct c_renderer_quad *quad = node->quad;
-      struct c_scene_surface *surf = node->data;
+    } else if (node->type == CHRM_SCENE_NODE_SURFACE) {
+      struct chrm_renderer_quad *quad = node->quad;
+      struct chrm_scene_surface *surf = node->data;
       if (quad->buffer) {
         quad->buffer = NULL;
       }
 
-      struct c_wl_buffer *buffer = surf->surface->active.buffer;
+      struct chrm_wl_buffer *buffer = surf->surface->active.buffer;
       if (!buffer) continue;
 
       double w, h;
@@ -222,10 +222,10 @@ static int on_redraw(struct c_output_manager *mgr, struct c_output *output, void
 
       if (buffer->shm) {
         quad->buffer = buffer->shm;
-        quad->buffer_type = C_BUFFER_RAW;
+        quad->buffer_type = CHRM_BUFFER_RAW;
       } else {
         quad->buffer = buffer->dma;
-        quad->buffer_type = C_BUFFER_DMA;
+        quad->buffer_type = CHRM_BUFFER_DMA;
       }
 
       quad->width = w;
@@ -234,101 +234,101 @@ static int on_redraw(struct c_output_manager *mgr, struct c_output *output, void
       quad->x = surf->x;
       quad->y = surf->y;
 
-      c_renderer_draw(mgr->renderer, output, node->quad);
+      chrm_renderer_draw(mgr->renderer, output, node->quad);
 
     } else {
-      c_renderer_draw(mgr->renderer, output, node->quad);
+      chrm_renderer_draw(mgr->renderer, output, node->quad);
     }
 
   }
 
-  return c_renderer_commit(mgr->renderer, output);
+  return chrm_renderer_commit(mgr->renderer, output);
 }
 
-static struct c_scene_node *node_create(enum c_scene_node_types type, void *data) {
-  struct c_scene_node *node = calloc(1, sizeof(*node));
+static struct chrm_scene_node *node_create(enum chrm_scene_node_types type, void *data) {
+  struct chrm_scene_node *node = calloc(1, sizeof(*node));
   node->type = type;
   node->data = data;
   node->is_visible = 1;
 
-  if (node->type == C_SCENE_NODE_WINDOW)
-    node->quads = c_list_new();
+  if (node->type == CHRM_SCENE_NODE_WINDOW)
+    node->quads = chrm_list_new();
 
   return node;
 }
 
-static void node_insert(struct c_scene *scene, struct c_scene_node *node) {
-  c_list *l = scene->nodes;
+static void node_insert(struct chrm_scene *scene, struct chrm_scene_node *node) {
+  chrm_list *l = scene->nodes;
   for (; l->next; l = l->next) {
-     struct c_scene_node *n = l->data;
+     struct chrm_scene_node *n = l->data;
      if (n->z > node->z) break;
   }
-  c_list_insert2(&scene->nodes, l, node, 0);
+  chrm_list_insert2(&scene->nodes, l, node, 0);
 }
 
-static void node_remove(struct c_scene_node *node) {
-  if (node->type == C_SCENE_NODE_WINDOW) {
+static void node_remove(struct chrm_scene_node *node) {
+  if (node->type == CHRM_SCENE_NODE_WINDOW) {
     unref_window_quads(node);
-    c_list_destroy(node->quads);
+    chrm_list_destroy(node->quads);
 
-  } else if (node->type == C_SCENE_NODE_SURFACE) {
+  } else if (node->type == CHRM_SCENE_NODE_SURFACE) {
     free(node->quad);
 
-  } else if (node->type == C_SCENE_NODE_RECT) {
+  } else if (node->type == CHRM_SCENE_NODE_RECT) {
     free(node->quad);
 
-  } else if (node->type == C_SCENE_NODE_BUFFER) {
-    c_unref(node->quad->buffer);
+  } else if (node->type == CHRM_SCENE_NODE_BUFFER) {
+    chrm_unref(node->quad->buffer);
     free(node->quad);
   }
 
   free(node);
 }
 
-struct c_scene *c_scene_init(struct c_output_manager *mgr) {
-  struct c_scene *scene = calloc(1, sizeof(*scene));
+struct chrm_scene *chrm_scene_init(struct chrm_output_manager *mgr) {
+  struct chrm_scene *scene = calloc(1, sizeof(*scene));
   if (!scene) {
-    c_log_errno(C_LOG_ERROR, "failed to allocate c_scene");
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to allocate chrm_scene");
     return NULL;
   }
 
   output_events.schedule = on_redraw;
-  struct c_output *o;
-  c_list_for_each(mgr->outputs, o)
-    c_output_listen(o, &output_events, scene);
+  struct chrm_output *o;
+  chrm_list_for_each(mgr->outputs, o)
+    chrm_output_listen(o, &output_events, scene);
 
-  scene->nodes = c_list_new();
+  scene->nodes = chrm_list_new();
 
   for (int i = 0; i < 5; i++)
-    scene->z_state[i] = C_SCENE_LAYER_SLICE * i + 1;
+    scene->z_state[i] = CHRM_SCENE_LAYER_SLICE * i + 1;
 
   return scene;
 }
 
-void c_scene_free(struct c_scene *scene) {
+void chrm_scene_free(struct chrm_scene *scene) {
 	if (scene->nodes) {
-    struct c_scene_node *node;
-    c_list_for_each(scene->nodes, node) {
+    struct chrm_scene_node *node;
+    chrm_list_for_each(scene->nodes, node) {
       node_remove(node);
     }
-    c_list_destroy(scene->nodes);
+    chrm_list_destroy(scene->nodes);
   }
   free(scene);
 }
 
-struct c_scene_node *c_scene_add_window(struct c_scene *scene, struct c_window *window) {
-  struct c_scene_node *node = node_create(C_SCENE_NODE_WINDOW, window);
-  node->z = scene->z_state[C_SCENE_LAYER_NORMAL]++;
-  node->layer = C_SCENE_LAYER_NORMAL;
+struct chrm_scene_node *chrm_scene_add_window(struct chrm_scene *scene, struct chrm_window *window) {
+  struct chrm_scene_node *node = node_create(CHRM_SCENE_NODE_WINDOW, window);
+  node->z = scene->z_state[CHRM_SCENE_LAYER_NORMAL]++;
+  node->layer = CHRM_SCENE_LAYER_NORMAL;
   node_insert(scene, node);
   return node;
 }
 
-struct c_scene_node *c_scene_add_rect(struct c_scene *scene, struct c_scene_rect *rect) {
-  struct c_renderer_quad *quad = calloc(1, sizeof(*quad));
+struct chrm_scene_node *chrm_scene_add_rect(struct chrm_scene *scene, struct chrm_scene_rect *rect) {
+  struct chrm_renderer_quad *quad = calloc(1, sizeof(*quad));
   create_rect_quad(rect, quad);
 
-  struct c_scene_node *node = node_create(C_SCENE_NODE_RECT, rect);
+  struct chrm_scene_node *node = node_create(CHRM_SCENE_NODE_RECT, rect);
   node->quad = quad;
   node->z = scene->z_state[rect->layer]++;
   node->layer = rect->layer;
@@ -337,11 +337,11 @@ struct c_scene_node *c_scene_add_rect(struct c_scene *scene, struct c_scene_rect
   return node;
 }
 
-struct c_scene_node *c_scene_add_buffer(struct c_scene *scene, struct c_scene_buffer *buf) {
-  struct c_renderer_quad *quad = calloc(1, sizeof(*quad));
+struct chrm_scene_node *chrm_scene_add_buffer(struct chrm_scene *scene, struct chrm_scene_buffer *buf) {
+  struct chrm_renderer_quad *quad = calloc(1, sizeof(*quad));
   create_buffer_quad(buf, quad);
 
-  struct c_scene_node *node = node_create(C_SCENE_NODE_BUFFER, buf);
+  struct chrm_scene_node *node = node_create(CHRM_SCENE_NODE_BUFFER, buf);
 
   node->quad = quad;
   node->z = scene->z_state[buf->layer]++;
@@ -351,11 +351,11 @@ struct c_scene_node *c_scene_add_buffer(struct c_scene *scene, struct c_scene_bu
   return node;
 }
 
-struct c_scene_node *c_scene_add_surface(struct c_scene *scene, struct c_scene_surface *surface) {
-  struct c_renderer_quad *quad = calloc(1, sizeof(*quad));
+struct chrm_scene_node *chrm_scene_add_surface(struct chrm_scene *scene, struct chrm_scene_surface *surface) {
+  struct chrm_renderer_quad *quad = calloc(1, sizeof(*quad));
   create_surface_quad(surface, quad);
 
-  struct c_scene_node *node = node_create(C_SCENE_NODE_SURFACE, surface);
+  struct chrm_scene_node *node = node_create(CHRM_SCENE_NODE_SURFACE, surface);
   node->quad = quad;
   node->z = scene->z_state[surface->layer]++;
   node->layer = surface->layer;
@@ -364,34 +364,34 @@ struct c_scene_node *c_scene_add_surface(struct c_scene *scene, struct c_scene_s
   return node;
 }
 
-void c_scene_node_update(struct c_scene_node *node) {
-  if (node->type == C_SCENE_NODE_WINDOW) {
+void chrm_scene_node_update(struct chrm_scene_node *node) {
+  if (node->type == CHRM_SCENE_NODE_WINDOW) {
     unref_window_quads(node);
-    c_list_clear(node->quads);
+    chrm_list_clear(node->quads);
 
-    struct c_window *window = node->data;
-    collect_window_tree(window, window->surface->surface, window->scale, window->x, window->y, node->quads);
+    struct chrm_window *window = node->data;
+    collect_window_tree(window, window->toplevel->surface, window->scale, window->x, window->y, node->quads);
     ref_window_quads(node);
 
-  } else if (node->type == C_SCENE_NODE_RECT) {
+  } else if (node->type == CHRM_SCENE_NODE_RECT) {
     create_rect_quad(node->data, node->quad);
 
-  } else if (node->type == C_SCENE_NODE_BUFFER) {
-    struct c_rawbuf *raw = node->quad->buffer; 
+  } else if (node->type == CHRM_SCENE_NODE_BUFFER) {
+    struct chrm_rawbuf *raw = node->quad->buffer; 
     raw->dirty = 1;
     create_buffer_quad(node->data, node->quad);
 
-  } else if (node->type == C_SCENE_NODE_SURFACE) {
-    struct c_renderer_quad *quad = node->quad;
-    struct c_scene_surface *surf = node->data;
+  } else if (node->type == CHRM_SCENE_NODE_SURFACE) {
+    struct chrm_renderer_quad *quad = node->quad;
+    struct chrm_scene_surface *surf = node->data;
     create_surface_quad(surf, quad);
   }
 }
 
-void c_scene_node_move(struct c_scene_node *node, double dx, double dy) {
-  if (node->type == C_SCENE_NODE_WINDOW) {
-    struct c_renderer_quad *quad;
-    c_list_for_each(node->quads, quad) {
+void chrm_scene_node_move(struct chrm_scene_node *node, double dx, double dy) {
+  if (node->type == CHRM_SCENE_NODE_WINDOW) {
+    struct chrm_renderer_quad *quad;
+    chrm_list_for_each(node->quads, quad) {
       quad->x += dx; 
       quad->y += dy;
     }
@@ -403,13 +403,13 @@ void c_scene_node_move(struct c_scene_node *node, double dx, double dy) {
 
 }
 
-void c_scene_node_remove(struct c_scene *scene, struct c_scene_node *node) {
+void chrm_scene_node_remove(struct chrm_scene *scene, struct chrm_scene_node *node) {
   node_remove(node);
-  c_list_remove(&scene->nodes, node);
+  chrm_list_remove(&scene->nodes, node);
 }
 
-void c_scene_node_raise(struct c_scene *scene, struct c_scene_node *node) {
+void chrm_scene_node_raise(struct chrm_scene *scene, struct chrm_scene_node *node) {
   node->z = scene->z_state[node->layer]++;
-  c_list_remove(&scene->nodes, node);
+  chrm_list_remove(&scene->nodes, node);
   node_insert(scene, node);
 }

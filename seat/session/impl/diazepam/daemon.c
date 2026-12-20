@@ -32,15 +32,15 @@ struct diazepam_client {
   int vt;
   int vt_fd;
   size_t n_devices;
-  c_list *devices;
+  chrm_list *devices;
 };
 
 struct diazepam_server {
   int fd;
   int cur_vt;
-  struct c_event_loop *event_loop;
-  c_list *clients;
-  c_list *signals;
+  struct chrm_event_loop *event_loop;
+  chrm_list *clients;
+  chrm_list *signals;
 };
 
 static void cleanup(int code, void *userdata) {
@@ -52,11 +52,11 @@ static void cleanup(int code, void *userdata) {
   }
   if (serv->clients) {
     struct diazepam_client *c;
-    c_list_for_each(serv->clients, c) {
+    chrm_list_for_each(serv->clients, c) {
       vt_enable(c->vt_fd);
-      c_list_destroy(c->devices);
+      chrm_list_destroy(c->devices);
     }
-    c_list_destroy(serv->clients);
+    chrm_list_destroy(serv->clients);
   }
   close(serv->fd);
   exit(code);
@@ -102,9 +102,9 @@ static inline int drm_drop_master(int fd) {
 
 static int drm_activate_master(struct diazepam_server *serv, int vt) {
   struct diazepam_client *c;
-  c_list_for_each(serv->clients, c) {
+  chrm_list_for_each(serv->clients, c) {
     struct diazepam_device *d;
-    c_list_for_each(c->devices, d) {
+    chrm_list_for_each(c->devices, d) {
       if (d->is_drm) {
         int req = c->vt == vt ? drm_set_master(d->fd) : drm_drop_master(d->fd);
         if (req < 0) return -1;
@@ -116,7 +116,7 @@ static int drm_activate_master(struct diazepam_server *serv, int vt) {
 
 static struct diazepam_client *get_client_from_fd(struct diazepam_server *serv, int fd) {
   struct diazepam_client *c;
-  c_list_for_each(serv->clients, c) {
+  chrm_list_for_each(serv->clients, c) {
     if (fd == c->fd) return c;
   }
   return NULL;
@@ -166,7 +166,7 @@ static void open_device(struct diazepam_server *serv, int client_fd, struct diaz
     .is_drm = is_drm,
   };
 
-  c_list_push(client->devices, &d, sizeof(d));
+  chrm_list_push(client->devices, &d, sizeof(d));
   client->n_devices++;
   sock_send(client_fd, &send_msg);
 }
@@ -180,11 +180,11 @@ static void close_device(struct diazepam_server *serv, int client_fd, struct dia
 
   uint32_t id = *(uint32_t *)msg->body;
   struct diazepam_device *d;
-  c_list_for_each(client->devices, d) {
+  chrm_list_for_each(client->devices, d) {
     if (d->id == id) {
       close(d->fd);
       client->n_devices--;
-      c_list_remove(&client->devices, d);
+      chrm_list_remove(&client->devices, d);
       send_ack(client_fd);
       return;
     }
@@ -198,7 +198,7 @@ static void switch_to(struct diazepam_server *serv, int client_fd, struct diazep
 
   struct diazepam_client *target = NULL;
   struct diazepam_client *c;
-  c_list_for_each(serv->clients, c) {
+  chrm_list_for_each(serv->clients, c) {
     if (c->vt == vt) {
       vt_disable(c->vt_fd);
       target = c;
@@ -225,7 +225,7 @@ static void vt_ack(struct diazepam_server *serv, struct diazepam_client *client,
   }
 
   if (ret < 0) {
-    c_log_errno(C_LOG_ERROR, "failed to %s vt %d", acquire ? "acquire" : "release", client->vt);
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to %s vt %d", acquire ? "acquire" : "release", client->vt);
     sock_send_error(client->fd, "failed to %s vt %d", acquire ? "acquire" : "release", client->vt);
     return;
   }
@@ -233,33 +233,33 @@ static void vt_ack(struct diazepam_server *serv, struct diazepam_client *client,
 }
 
 static void on_vt_release(int sig, void *userdata) {
-  c_log(C_LOG_DEBUG, __PRETTY_FUNCTION__);
+  chrm_log(CHRM_LOG_DEBUG, __PRETTY_FUNCTION__);
   struct diazepam_server *serv = userdata;
   int cur_vt = vt_get_current_num();
 
   struct diazepam_client *client;
-  c_list_for_each(serv->clients, client) {
+  chrm_list_for_each(serv->clients, client) {
     if (client->vt == cur_vt) vt_ack(serv, client, 0);
   }
 }
 
 static void on_vt_activate(int sig, void *userdata) {
-  c_log(C_LOG_DEBUG, __PRETTY_FUNCTION__);
+  chrm_log(CHRM_LOG_DEBUG, __PRETTY_FUNCTION__);
   struct diazepam_server *serv = userdata;
   int cur_vt = vt_get_current_num();
 
   struct diazepam_client *client;
-  c_list_for_each(serv->clients, client) {
+  chrm_list_for_each(serv->clients, client) {
     if (client->vt == cur_vt) vt_ack(serv, client, 1);
   }
 }
 
 static void open_seat(struct diazepam_server *serv, int client_fd, struct diazepam_msg *msg) {
   int vt = vt_get_current_num();
-  c_log(C_LOG_DEBUG, "current vt number: %d", vt);
+  chrm_log(CHRM_LOG_DEBUG, "current vt number: %d", vt);
 
   struct diazepam_client *c;
-  c_list_for_each(serv->clients, c) {
+  chrm_list_for_each(serv->clients, c) {
     if (c->vt == vt) {
       sock_send_error(client_fd, "there is already a client using vt %d", vt);
       return;
@@ -281,10 +281,10 @@ static void open_seat(struct diazepam_server *serv, int client_fd, struct diazep
     .fd = client_fd,
     .vt = vt,
     .vt_fd = vt_fd,
-    .devices = c_list_new(),
+    .devices = chrm_list_new(),
   };
 
-  c_list_push(serv->clients, &new_client, sizeof(new_client));
+  chrm_list_push(serv->clients, &new_client, sizeof(new_client));
   seat_enable(serv, client_fd, vt);
   return;
 
@@ -304,21 +304,21 @@ static void close_seat(struct diazepam_server *serv, int client_fd) {
   close(client->vt_fd);
 
   struct diazepam_device *d;
-  c_list_for_each(client->devices, d)
+  chrm_list_for_each(client->devices, d)
     if (d->is_drm) drm_drop_master(d->fd);
 
-  c_list_destroy(client->devices);
-  c_list_remove(&serv->clients, client);
+  chrm_list_destroy(client->devices);
+  chrm_list_remove(&serv->clients, client);
 
 }
 
-C_EVENT_CALLBACK diazepam_client_callback(struct c_event_loop *loop, int fd, void *userdata) {
+CHRM_EVENT_CALLBACK diazepam_client_callback(struct chrm_event_loop *loop, int fd, void *userdata) {
   struct diazepam_server *serv = userdata;
   struct diazepam_msg msg;
   int n = sock_recv(fd, &msg);
   if (n <= 0) {
     close_seat(serv, fd);
-    return C_EVENT_ERROR_FD_GONE;
+    return CHRM_EVENT_ERROR_FD_GONE;
   }
 
   switch (msg.header.op) {
@@ -343,39 +343,39 @@ C_EVENT_CALLBACK diazepam_client_callback(struct c_event_loop *loop, int fd, voi
       break;
   }
 
-  return C_EVENT_OK;
+  return CHRM_EVENT_OK;
 
 }
 
 
-C_EVENT_CALLBACK seat_server_callback(struct c_event_loop *loop, int fd, void *userdata) {
+CHRM_EVENT_CALLBACK seat_server_callback(struct chrm_event_loop *loop, int fd, void *userdata) {
   int client_fd = accept(fd, NULL, NULL);
 
   if (set_nonblocking(client_fd) == -1) {
-    c_log(C_LOG_WARNING, "failed to set client fd to non-blocking");
+    chrm_log(CHRM_LOG_WARNING, "failed to set client fd to non-blocking");
   }
 
-  if (c_event_loop_add(loop, client_fd, diazepam_client_callback, userdata) == -1) {
-    c_log(C_LOG_ERROR, "c_event_loop_add failed");
-    return C_EVENT_ERROR_FATAL;
+  if (chrm_event_loop_add(loop, client_fd, diazepam_client_callback, userdata) == -1) {
+    chrm_log(CHRM_LOG_ERROR, "chrm_event_loop_add failed");
+    return CHRM_EVENT_ERROR_FATAL;
   }
 
-  return C_EVENT_OK;
+  return CHRM_EVENT_OK;
 } 
 
 int main() {
-  struct c_log_config cfg;
-  cfg.level_mask = C_LOG_ERROR | C_LOG_DEBUG | C_LOG_INFO | C_LOG_WARNING;
+  struct chrm_log_config cfg;
+  cfg.level_mask = CHRM_LOG_ERROR | CHRM_LOG_DEBUG | CHRM_LOG_INFO | CHRM_LOG_WARNING;
   cfg.color = 1;
-  c_log_setup(&cfg);
+  chrm_log_setup(&cfg);
 
   struct diazepam_server serv;
                                                                   
-  serv.clients = c_list_new();
+  serv.clients = chrm_list_new();
 
   serv.fd = socket(AF_UNIX, DIAZEPAM_SOCKET_FLAGS, 0);
   if (serv.fd == -1) {
-    c_log_errno(C_LOG_ERROR, "socket failed");
+    chrm_log_errno(CHRM_LOG_ERROR, "socket failed");
     goto error_socket;
   }
 
@@ -384,42 +384,42 @@ int main() {
   snprintf(sock_addr.sun_path, sizeof(sock_addr.sun_path), DIAZEPAM_SOCKET_PATH);
 
   if (bind(serv.fd, (struct sockaddr *)&sock_addr, sizeof(sock_addr)) == -1) {
-    c_log_errno(C_LOG_ERROR, "bind failed");
+    chrm_log_errno(CHRM_LOG_ERROR, "bind failed");
     goto error_socket;
   }
   
   if (listen(serv.fd, 16) == -1) {
-    c_log_errno(C_LOG_ERROR, "listen failed");
+    chrm_log_errno(CHRM_LOG_ERROR, "listen failed");
     goto error;
   }
 
-  serv.event_loop = c_event_loop_init();
+  serv.event_loop = chrm_event_loop_init();
   if (!serv.event_loop) {
-    c_log(C_LOG_ERROR, "c_event_loop_init failed");
+    chrm_log(CHRM_LOG_ERROR, "chrm_event_loop_init failed");
     goto error;
   }
 
-  struct group *grp = getgrnam("cuts");
+  struct group *grp = getgrnam("charm");
   if (!grp) {
-    c_log(C_LOG_ERROR, "'cuts' group doesn't exist");
+    chrm_log(CHRM_LOG_ERROR, "'charm' group doesn't exist");
     goto error;
   }
 
   if (chmod(DIAZEPAM_SOCKET_PATH, 0770) == -1) {
-    c_log_errno(C_LOG_ERROR, "socket chmod failed");
+    chrm_log_errno(CHRM_LOG_ERROR, "socket chmod failed");
     goto error;
   }
   if (chown(DIAZEPAM_SOCKET_PATH, getuid(), grp->gr_gid) == -1) {
-    c_log_errno(C_LOG_ERROR, "socket chown failed");
+    chrm_log_errno(CHRM_LOG_ERROR, "socket chown failed");
     goto error;
   }
 
-  c_signal_handler_add(SIGUSR1, on_vt_release, &serv);
-  c_signal_handler_add(SIGUSR2, on_vt_activate, &serv);
-  c_signal_handler_add(SIGINT,  cleanup, &serv);
+  chrm_signal_handler_add(SIGUSR1, on_vt_release, &serv);
+  chrm_signal_handler_add(SIGUSR2, on_vt_activate, &serv);
+  chrm_signal_handler_add(SIGINT,  cleanup, &serv);
 
-  c_event_loop_add(serv.event_loop, serv.fd, seat_server_callback, &serv);
-  c_event_loop_run(serv.event_loop);
+  chrm_event_loop_add(serv.event_loop, serv.fd, seat_server_callback, &serv);
+  chrm_event_loop_run(serv.event_loop);
 
   cleanup(0, &serv);
 
@@ -428,6 +428,6 @@ error:
   return 1;
 
 error_socket:
-  c_list_destroy(serv.clients);
+  chrm_list_destroy(serv.clients);
   return 1;
 }

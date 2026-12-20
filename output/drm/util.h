@@ -1,5 +1,5 @@
-#ifndef CUTS_BACKEND_DRM_UTIL_H
-#define CUTS_BACKEND_DRM_UTIL_H
+#ifndef CHARM_BACKEND_DRM_UTIL_H
+#define CHARM_BACKEND_DRM_UTIL_H
 
 #include <stdint.h>
 #include <xf86drmMode.h>

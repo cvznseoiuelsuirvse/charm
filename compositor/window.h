@@ -1,12 +1,13 @@
-#ifndef CUTS_COMPOSITOR_WINDOW_H
-#define CUTS_COMPOSITOR_WINDOW_H
+#ifndef CHARM_COMPOSITOR_WINDOW_H
+#define CHARM_COMPOSITOR_WINDOW_H
 
 #include <stdint.h>
 #include <xkbcommon/xkbcommon.h>
 
 #include "wayland/impl/wayland.h"
+#include "compositor/seat.h"
 
-struct c_window {
+struct chrm_window {
   double x;
   double y;
   uint32_t width;
@@ -18,22 +19,23 @@ struct c_window {
 
   uint32_t states;
 
-  struct c_wl_connection *conn;
-  struct c_xdg_surface *surface;
-  struct c_wl_surface *focused;
+  struct chrm_wl_connection *conn;
+  struct chrm_xdg_surface *toplevel;
+
+  struct chrm_seat *seat;
 };
 
-struct c_scene;
-struct c_window *c_window_new(struct c_wl_connection *connection, struct c_xdg_surface *surface);
-void c_window_free(struct c_window *window);
+struct chrm_scene;
+struct chrm_window *chrm_window_new(struct chrm_seat *seat, struct chrm_xdg_surface *surface);
+void chrm_window_free(struct chrm_window *window);
 
-void c_window_activate(struct c_window *window);
-void c_window_deactivate(struct c_window *window);
-void c_window_focus(struct c_window *window, double mx, double my);
-void c_window_unfocus(struct c_window *window);
-void c_window_close(struct c_window *window);
-void c_window_pointer_move(struct c_window *window, double x, double y);
+void chrm_window_activate(struct chrm_window *window);
+void chrm_window_deactivate(struct chrm_window *window);
+void chrm_window_focus(struct chrm_window *window, double mx, double my);
+void chrm_window_unfocus(struct chrm_window *window);
+void chrm_window_close(struct chrm_window *window);
+void chrm_window_pointer_move(struct chrm_window *window, double x, double y);
 
-struct c_wl_surface *c_window_surface_at(struct c_window *window, double x, double y, double *lx, double *ly);
+struct chrm_wl_surface *chrm_window_surface_at(struct chrm_window *window, double x, double y, double *lx, double *ly);
 
 #endif

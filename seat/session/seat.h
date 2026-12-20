@@ -1,16 +1,16 @@
-#ifndef CUTS_BACKEND_SEAT_SEAT_H
-#define CUTS_BACKEND_SEAT_SEAT_H
+#ifndef CHARM_BACKEND_SEAT_SEAT_H
+#define CHARM_BACKEND_SEAT_SEAT_H
 
 #include <stdint.h>
 
-struct c_seat;
-struct c_seat_listener {
-	void (*seat_enable)(struct c_seat *seat, void *userdata);
-	void (*seat_disable)(struct c_seat *seat, void *userdata);
+struct chrm_seat;
+struct chrm_seat_listener {
+	void (*seat_enable)(struct chrm_seat *seat, void *userdata);
+	void (*seat_disable)(struct chrm_seat *seat, void *userdata);
 };
 
-struct c_seat_impl {
-	int  (*open)(void **backend, struct c_seat_listener *listener, void *listener_data);
+struct chrm_seat_impl {
+	int  (*open)(void **backend, struct chrm_seat_listener *listener, void *listener_data);
 	void (*close)(void *backend);
 	int  (*dispatch)(void *backend);
 	int  (*open_device)(void *backend, const char *path, int *fd);
@@ -19,12 +19,12 @@ struct c_seat_impl {
   int  (*switch_vt)(void *backend, int vt);
 };
 
-struct c_seat *c_seat_open(struct c_seat_listener *listener, void *userdata);
-void c_seat_close(struct c_seat *seat);
-int c_seat_dispatch(struct c_seat *seat);
-int c_seat_open_device(struct c_seat *seat, const char *path, int *fd);
-int c_seat_close_device(struct c_seat *seat, int fd);
-int c_seat_get_fd(struct c_seat *seat);
-int c_seat_switch_vt(struct c_seat *seat, int vt);
+struct chrm_seat *chrm_seat_open(struct chrm_seat_listener *listener, void *userdata);
+void chrm_seat_close(struct chrm_seat *seat);
+int chrm_seat_dispatch(struct chrm_seat *seat);
+int chrm_seat_open_device(struct chrm_seat *seat, const char *path, int *fd);
+int chrm_seat_close_device(struct chrm_seat *seat, int fd);
+int chrm_seat_get_fd(struct chrm_seat *seat);
+int chrm_seat_switch_vt(struct chrm_seat *seat, int vt);
 
 #endif

@@ -12,7 +12,7 @@ def main():
     basename = os.path.basename(shader)
     t1, t2 = basename.split('.', maxsplit=1)
 
-    header_guard = '_'.join(map(str.upper, ['CUTS'] + os.path.dirname(output).split('/') + [t1, t2] + ['H']))
+    header_guard = '_'.join(map(str.upper, ['CHARM'] + os.path.dirname(output).split('/') + [t1, t2] + ['H']))
 
     with open(output, "w") as f:
         f.write(f"#ifndef {header_guard}\n")

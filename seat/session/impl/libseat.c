@@ -8,7 +8,7 @@
 struct libseat_backend {
   struct libseat *libseat;
 
-  struct c_seat_listener *listener;
+  struct chrm_seat_listener *listener;
   void *listener_data;
 
   struct libseat_seat_listener *ls_listener;
@@ -18,7 +18,7 @@ static void log_libseat(enum libseat_log_level level, const char *format, va_lis
   char buffer[1024];
   vsnprintf(buffer, sizeof(buffer), format, args);
 
-  c_log(C_LOG_INFO, "[libseat] %s", buffer);
+  chrm_log(CHRM_LOG_INFO, "[libseat] %s", buffer);
 }
 
 static void handle_enable(struct libseat *libseat, void *userdata) {
@@ -33,7 +33,7 @@ static void handle_disable(struct libseat *libseat, void *userdata) {
     ls_backend->listener->seat_disable(NULL, ls_backend->listener_data);
 }
 
-static int _libseat_open(void **backend, struct c_seat_listener *listener, void *listener_data) {
+static int _libseat_open(void **backend, struct chrm_seat_listener *listener, void *listener_data) {
   struct libseat_backend *ls_backend = calloc(1, sizeof(*ls_backend));
   if (!ls_backend) return -1;
 
@@ -46,7 +46,7 @@ static int _libseat_open(void **backend, struct c_seat_listener *listener, void 
 
   struct libseat *seat = libseat_open_seat(ls_listener, ls_backend);
   if (!seat) {
-    c_log_errno(C_LOG_ERROR, "libseat_open_seat failed");
+    chrm_log_errno(CHRM_LOG_ERROR, "libseat_open_seat failed");
     return -1;
   }
 
@@ -71,7 +71,7 @@ static int _libseat_device_open(void *backend, const char *path, int *fd) {
   struct libseat_backend *b = backend;
   int device_id = libseat_open_device(b->libseat, path, fd);
   if (device_id < 0) {
-    c_log_errno(C_LOG_ERROR, "libseat_open_device failed");
+    chrm_log_errno(CHRM_LOG_ERROR, "libseat_open_device failed");
     return -1;
   }
   return device_id;
@@ -80,7 +80,7 @@ static int _libseat_device_open(void *backend, const char *path, int *fd) {
 static int _libseat_device_close(void *backend, int id) {
   struct libseat_backend *b = backend;
   if (libseat_close_device(b->libseat, id) < 0) {
-    c_log_errno(C_LOG_ERROR, "libseat_open_device failed");
+    chrm_log_errno(CHRM_LOG_ERROR, "libseat_open_device failed");
     return -1;
   }
   return 0;
@@ -89,7 +89,7 @@ static int _libseat_device_close(void *backend, int id) {
 static int _libseat_dispatch(void *backend) {
   struct libseat_backend *b = backend;
   if (libseat_dispatch(b->libseat, 0) < 0) {
-    c_log_errno(C_LOG_ERROR, "libseat_dispatch failed");
+    chrm_log_errno(CHRM_LOG_ERROR, "libseat_dispatch failed");
     return -1;
   }
   return 0;
@@ -105,7 +105,7 @@ static int _libseat_switch_vt(void *backend, int vt) {
   return libseat_switch_session(b->libseat, vt);
 }
 
-const struct c_seat_impl libseat_impl = {
+const struct chrm_seat_impl libseat_impl = {
   .open = _libseat_open, 
   .close = _libseat_close, 
   .open_device = _libseat_device_open, 

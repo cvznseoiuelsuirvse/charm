@@ -6,7 +6,7 @@
 
 struct __signal_handler {
   int signal;
-  c_signal_handler handler;
+  chrm_signal_handler handler;
   void *userdata;
 };
 
@@ -22,7 +22,7 @@ static void signal_handler(int signal) {
   }
 }
 
-void c_signal_handler_add(int signal, c_signal_handler handler, void *userdata) {
+void chrm_signal_handler_add(int signal, chrm_signal_handler handler, void *userdata) {
   assert(n_signal_handlers < sizeof(signal_handlers) / sizeof(*signal_handlers));
 
   struct __signal_handler *h = &signal_handlers[n_signal_handlers++];

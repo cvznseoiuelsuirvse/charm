@@ -1,5 +1,5 @@
-#ifndef CUTS_COMPOSITOR_SCENE_H
-#define CUTS_COMPOSITOR_SCENE_H
+#ifndef CHARM_COMPOSITOR_SCENE_H
+#define CHARM_COMPOSITOR_SCENE_H
 
 #include <stdint.h>
 
@@ -9,57 +9,57 @@
 
 #define MAX_QUADS 1024
 
-#define C_SCENE_CLIENT_BUFFER_RAW 1
-#define C_SCENE_CLIENT_BUFFER_DMA 2
+#define CHRM_SCENE_CLIENT_BUFFER_RAW 1
+#define CHRM_SCENE_CLIENT_BUFFER_DMA 2
 
 
-#define C_SCENE_LAYER_SLICE 0x33333333
+#define CHRM_SCENE_LAYER_SLICE 0x33333333
 
-enum c_scene_layers {
-  C_SCENE_LAYER_BACKGROUND,
-  C_SCENE_LAYER_BOTTOM,
-  C_SCENE_LAYER_NORMAL,
-  C_SCENE_LAYER_TOP,
-  C_SCENE_LAYER_OVERLAY,
+enum chrm_scene_layers {
+  CHRM_SCENE_LAYER_BACKGROUND,
+  CHRM_SCENE_LAYER_BOTTOM,
+  CHRM_SCENE_LAYER_NORMAL,
+  CHRM_SCENE_LAYER_TOP,
+  CHRM_SCENE_LAYER_OVERLAY,
 };
 
-enum c_scene_node_types {
-  C_SCENE_NODE_WINDOW,
-  C_SCENE_NODE_RECT,
-  C_SCENE_NODE_BUFFER,
-  C_SCENE_NODE_SURFACE,
+enum chrm_scene_node_types {
+  CHRM_SCENE_NODE_WINDOW,
+  CHRM_SCENE_NODE_RECT,
+  CHRM_SCENE_NODE_BUFFER,
+  CHRM_SCENE_NODE_SURFACE,
 };
 
-struct c_scene_buffer {
-  enum c_scene_layers layer;
+struct chrm_scene_buffer {
+  enum chrm_scene_layers layer;
   double x, y;
   uint32_t width, height;
   uint8_t *buffer;
 };
 
-struct c_scene_surface {
-  struct c_wl_object *obj;
-  enum c_scene_layers layer;
+struct chrm_scene_surface {
+  struct chrm_wl_object *obj;
+  enum chrm_scene_layers layer;
   double x, y;
   uint32_t width, height;
 
-  struct c_wl_surface *surface;
+  struct chrm_wl_surface *surface;
 };
 
-struct c_scene_rect {
-  enum c_scene_layers layer;
+struct chrm_scene_rect {
+  enum chrm_scene_layers layer;
 
   float color[4];
   double x, y;
   uint32_t width, height;
 };
 
-struct c_scene_node {
-  enum c_scene_node_types type;
-  enum c_scene_layers layer;
+struct chrm_scene_node {
+  enum chrm_scene_node_types type;
+  enum chrm_scene_layers layer;
   union {
-    c_list *quads; // struct c_renderer_quad *
-    struct c_renderer_quad *quad;
+    chrm_list *quads; // struct chrm_renderer_quad *
+    struct chrm_renderer_quad *quad;
   };
   void *data;
   int is_visible;
@@ -67,19 +67,19 @@ struct c_scene_node {
 };
 
 
-struct c_scene;
-struct c_scene *c_scene_init(struct c_output_manager *mgr);
-void c_scene_free(struct c_scene *scene);
+struct chrm_scene;
+struct chrm_scene *chrm_scene_init(struct chrm_output_manager *mgr);
+void chrm_scene_free(struct chrm_scene *scene);
 
-struct c_scene_node *c_scene_add_window(struct c_scene *scene, struct c_window *window);
-struct c_scene_node *c_scene_add_rect(struct c_scene *scene, struct c_scene_rect *rect);
-struct c_scene_node *c_scene_add_buffer(struct c_scene *scene, struct c_scene_buffer *buffer);
-struct c_scene_node *c_scene_add_surface(struct c_scene *scene, struct c_scene_surface *surface);
+struct chrm_scene_node *chrm_scene_add_window(struct chrm_scene *scene, struct chrm_window *window);
+struct chrm_scene_node *chrm_scene_add_rect(struct chrm_scene *scene, struct chrm_scene_rect *rect);
+struct chrm_scene_node *chrm_scene_add_buffer(struct chrm_scene *scene, struct chrm_scene_buffer *buffer);
+struct chrm_scene_node *chrm_scene_add_surface(struct chrm_scene *scene, struct chrm_scene_surface *surface);
 
-struct c_scene_node;
-void c_scene_node_update(struct c_scene_node *node);
-void c_scene_node_move(struct c_scene_node *node, double dx, double dy);
-void c_scene_node_remove(struct c_scene *scene, struct c_scene_node *node);
-void c_scene_node_raise(struct c_scene *scene, struct c_scene_node *node);
+struct chrm_scene_node;
+void chrm_scene_node_update(struct chrm_scene_node *node);
+void chrm_scene_node_move(struct chrm_scene_node *node, double dx, double dy);
+void chrm_scene_node_remove(struct chrm_scene *scene, struct chrm_scene_node *node);
+void chrm_scene_node_raise(struct chrm_scene *scene, struct chrm_scene_node *node);
 
 #endif

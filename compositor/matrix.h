@@ -1,5 +1,5 @@
-#ifndef CUTS_COMPOSITOR_MATRIX_H
-#define CUTS_COMPOSITOR_MATRIX_H
+#ifndef CHARM_COMPOSITOR_MATRIX_H
+#define CHARM_COMPOSITOR_MATRIX_H
 
 #include "wayland/proto/wayland.h"
 

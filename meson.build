@@ -1,4 +1,4 @@
-project('cuts', 'c',
+project('charm', 'c',
   version: '0.1.0',
   default_options: [
     'warning_level=2',
@@ -18,7 +18,7 @@ c_args = [
 ]
 
 if get_option('test')
-  c_args += '-DCUTS_TEST'
+  c_args += '-DCHARM_TEST'
 endif
 
 subdir('util')
@@ -32,7 +32,7 @@ subdir('fonts')
 
 freetype_dep = dependency('freetype2')
 sources = [
-  'cuts.c',
+  'charm.c',
 ]
 
 if not fs.exists('config.h')
@@ -40,7 +40,7 @@ if not fs.exists('config.h')
 endif
 
 
-executable('cuts',
+executable('charm',
   sources,
   c_args: c_args,
   dependencies: [

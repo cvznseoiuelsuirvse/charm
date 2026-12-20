@@ -1,11 +1,11 @@
-#include "cuts.h"
+#include "charm.h"
 #include "seat/input.h"
 
-#define LEADER C_KEYBOARD_MOD_LOGO
+#define LEADER CHRM_KEYBOARD_MOD_LOGO
 
 #define TAG(n, shift_key)                                                      \
   {LEADER, XKB_KEY_##n, switch_tag, {.u = 1 << (n - 1)}}, {                    \
-    LEADER | C_KEYBOARD_MOD_SHIFT, shift_key, window_move_to_workspace, {      \
+    LEADER | CHRM_KEYBOARD_MOD_SHIFT, shift_key, window_move_to_workspace, {      \
       .u = 1 << (n - 1)                                                        \
     }                                                                          \
   }
@@ -107,22 +107,22 @@ static struct key_bind keys[] = {
 	{LEADER,                        XKB_KEY_x, 	  	    window_kill,	     {}},
 	{LEADER,                        XKB_KEY_j, 	  	    move_focus,        {.i = 1}},
 	{LEADER,                        XKB_KEY_k, 	  	    move_focus,        {.i = -1}},
-  {LEADER | C_KEYBOARD_MOD_SHIFT, XKB_KEY_F,          toggle_floating,   {}},
+  {LEADER | CHRM_KEYBOARD_MOD_SHIFT, XKB_KEY_F,          toggle_floating,   {}},
   {LEADER,                        XKB_KEY_f,          toggle_fullscreen, {}},
-  {LEADER | C_KEYBOARD_MOD_SHIFT, XKB_KEY_I,          change_mfact,      {.d = -0.05f}},
-  {LEADER | C_KEYBOARD_MOD_SHIFT, XKB_KEY_O,          change_mfact,      {.d = 0.05f}},
+  {LEADER | CHRM_KEYBOARD_MOD_SHIFT, XKB_KEY_I,          change_mfact,      {.d = -0.05f}},
+  {LEADER | CHRM_KEYBOARD_MOD_SHIFT, XKB_KEY_O,          change_mfact,      {.d = 0.05f}},
 
   {LEADER,                        XKB_KEY_o,          change_nmaster,    {.i = -1}},
   {LEADER,                        XKB_KEY_i,          change_nmaster,    {.i = 1}},
 
-  {LEADER | C_KEYBOARD_MOD_SHIFT, XKB_KEY_M,          set_layout,        {.p = &layouts[1]}},
+  {LEADER | CHRM_KEYBOARD_MOD_SHIFT, XKB_KEY_M,          set_layout,        {.p = &layouts[1]}},
   {LEADER,                        XKB_KEY_m,          set_layout,        {.p = &layouts[0]}},
 
   {LEADER,                        XKB_KEY_minus,      change_gap,        {.i = -10}},
   {LEADER,                        XKB_KEY_equal,      change_gap,        {.i = 10}},
 
-  {LEADER | C_KEYBOARD_MOD_SHIFT, XKB_KEY_underscore, change_border,     {.i = -2}},
-  {LEADER | C_KEYBOARD_MOD_SHIFT, XKB_KEY_plus,       change_border,     {.i = 2}},
+  {LEADER | CHRM_KEYBOARD_MOD_SHIFT, XKB_KEY_underscore, change_border,     {.i = -2}},
+  {LEADER | CHRM_KEYBOARD_MOD_SHIFT, XKB_KEY_plus,       change_border,     {.i = 2}},
 
   TAG(1, XKB_KEY_exclam),
   TAG(2, XKB_KEY_at),

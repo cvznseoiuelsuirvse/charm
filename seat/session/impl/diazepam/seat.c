@@ -10,7 +10,7 @@
 
 struct diazepam_backend {
   int fd;
-  struct c_seat_listener *listener;
+  struct chrm_seat_listener *listener;
   void *listener_data;
 };
 
@@ -22,19 +22,19 @@ static int server_connect() {
   snprintf(sock_addr.sun_path, sizeof(sock_addr.sun_path), "%s", DIAZEPAM_SOCKET_PATH);
 
   if (connect(fd, (struct sockaddr *)&sock_addr, sizeof(sock_addr)) < 0) {
-    c_log_errno(C_LOG_ERROR, "failed to connect to the socket");
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to connect to the socket");
     return -1;
   }
   return fd;
 }
 
-static int seat_open(void **backend, struct c_seat_listener *listener, void *listener_data) {
+static int seat_open(void **backend, struct chrm_seat_listener *listener, void *listener_data) {
   int fd = server_connect();
   if (fd < 0) return -1;
 
   struct diazepam_backend *_backend = calloc(1, sizeof(*_backend));
   if (!_backend) {
-    c_log(C_LOG_ERROR, "calloc failed");
+    chrm_log(CHRM_LOG_ERROR, "calloc failed");
     return -1;
   }
 
@@ -46,7 +46,7 @@ static int seat_open(void **backend, struct c_seat_listener *listener, void *lis
   msg.header.op = DIAZEPAM_MSG_OPEN_SEAT;
 
   if (sock_send(fd, &msg) < 0) {
-    c_log_errno(C_LOG_ERROR, "failed to open seat");
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to open seat");
     goto error_seat;
   }
 
@@ -78,21 +78,21 @@ static int seat_dispatch(void *backend) {
     case DIAZEPAM_MSG_ENABLE_SEAT: 
       if (b->listener->seat_enable)
         b->listener->seat_enable(NULL, b->listener_data);
-      c_log(C_LOG_DEBUG, "seat enabled");
+      chrm_log(CHRM_LOG_DEBUG, "seat enabled");
       return 0;
 
     case DIAZEPAM_MSG_DISABLE_SEAT: 
       if (b->listener->seat_disable)
         b->listener->seat_disable(NULL, b->listener_data);
-      c_log(C_LOG_DEBUG, "seat disabled");
+      chrm_log(CHRM_LOG_DEBUG, "seat disabled");
       return 0;
 
     case DIAZEPAM_MSG_ERROR: 
-      c_log(C_LOG_ERROR, "%s", msg.body);
+      chrm_log(CHRM_LOG_ERROR, "%s", msg.body);
       return -1;
 
     default: 
-      c_log(C_LOG_WARNING, "received invalid op: %d", msg.header.op);
+      chrm_log(CHRM_LOG_WARNING, "received invalid op: %d", msg.header.op);
       return -1;
   }
 }
@@ -107,7 +107,7 @@ static int seat_open_device(void *backend, const char *path, int *fd) {
 
   struct diazepam_msg resp;
   if (sock_send_recv(b->fd, &msg, &resp)) {
-    c_log_errno(C_LOG_ERROR, "failed to open device %s", path);
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to open device %s", path);
     return -1;
   }
 
@@ -125,7 +125,7 @@ static int seat_close_device(void *backend, int id) {
 
   struct diazepam_msg resp;
   if (sock_send_recv(b->fd, &msg, &resp)) {
-    c_log_errno(C_LOG_ERROR, "failed to close device %d", id);
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to close device %d", id);
     return -1;
   }
 
@@ -148,14 +148,14 @@ static int seat_switch_vt(void *backend, int vt) {
 
   struct diazepam_msg resp;
   if (sock_send_recv(b->fd, &msg, &resp)) {
-    c_log(C_LOG_ERROR, "failed to switch to fd %d", vt);
+    chrm_log(CHRM_LOG_ERROR, "failed to switch to fd %d", vt);
     return -1;
   }
 
   return 0;
 }
 
-const struct c_seat_impl diazepam_impl = {
+const struct chrm_seat_impl diazepam_impl = {
   .open = seat_open,
   .close = seat_close,
   .open_device = seat_open_device,

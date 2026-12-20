@@ -1,5 +1,5 @@
-#ifndef CUTS_UTIL_HELPERS_H
-#define CUTS_UTIL_HELPERS_H
+#ifndef CHARM_UTIL_HELPERS_H
+#define CHARM_UTIL_HELPERS_H
 
 #include <stdint.h>
 #include <stdio.h>

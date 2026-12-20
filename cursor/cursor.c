@@ -11,9 +11,9 @@
 #include "util/log.h"
 #include "util/helpers.h"
 
-extern struct c_cursor_impl hw_impl;
+extern struct chrm_cursor_impl hw_impl;
 
-static int cursor_write(struct c_cursor *cur, void *buffer, size_t size) {
+static int cursor_write(struct chrm_cursor *cur, void *buffer, size_t size) {
   return cur->impl->write(cur, buffer, size, cur->impl->data);
 }
 
@@ -25,8 +25,8 @@ static int readline(FILE *f, char *buf, size_t size) {
   return i - 1;
 }
 
-static uint32_t read_cursor_dir(struct c_cursor *cur, const char *path, const char *name) {
-  c_log(C_LOG_DEBUG, "reading %s/%s", path, name);
+static uint32_t read_cursor_dir(struct chrm_cursor *cur, const char *path, const char *name) {
+  chrm_log(CHRM_LOG_DEBUG, "reading %s/%s", path, name);
 
   uint32_t shapes = 0;
   char cursors_dir[256];
@@ -36,7 +36,7 @@ static uint32_t read_cursor_dir(struct c_cursor *cur, const char *path, const ch
 
   FILE *f = fopen(index_path, "r");
   if (!f) {
-    c_log_errno(C_LOG_ERROR, "failed to open %s", index_path);
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to open %s", index_path);
     return 0;
   }
 
@@ -51,7 +51,7 @@ static uint32_t read_cursor_dir(struct c_cursor *cur, const char *path, const ch
       char *value = line + 9;
 
       if (STREQ(key, "Inherits")) {
-        c_log(C_LOG_DEBUG, "%s/%s inherits from %s/%s", path, name, path, value);
+        chrm_log(CHRM_LOG_DEBUG, "%s/%s inherits from %s/%s", path, name, path, value);
         shapes = read_cursor_dir(cur, path, value);
         if (!shapes) goto get_shapes;
 
@@ -61,7 +61,7 @@ static uint32_t read_cursor_dir(struct c_cursor *cur, const char *path, const ch
     }
   }
 
-  c_log(C_LOG_DEBUG, "%s/%s doesn't inherit", path, name);
+  chrm_log(CHRM_LOG_DEBUG, "%s/%s doesn't inherit", path, name);
 
  
 get_shapes:
@@ -74,7 +74,7 @@ get_shapes:
 
   struct dirent *d;
   while ((d = readdir(dir))) {
-    for (int i = 0; i <= C_CURSOR_ALL_RESIZE; i++) {
+    for (int i = 0; i <= CHRM_CURSOR_ALL_RESIZE; i++) {
       if (STREQ(d->d_name, str_cursor_shape(i))) {
         shapes |= ENUM_FLAG(i);
       }
@@ -86,8 +86,8 @@ get_shapes:
   return shapes;
 }
 
-static uint32_t read_dir(struct c_cursor *cur, const char *path, const char *target) {
-  c_log(C_LOG_DEBUG, "reading %s to find '%s'", path, target);
+static uint32_t read_dir(struct chrm_cursor *cur, const char *path, const char *target) {
+  chrm_log(CHRM_LOG_DEBUG, "reading %s to find '%s'", path, target);
   uint32_t shapes = 0;
 
   DIR *dir = opendir(path);
@@ -105,13 +105,13 @@ static uint32_t read_dir(struct c_cursor *cur, const char *path, const char *tar
   return shapes;
 }
 
-static int load_cursor_theme(struct c_cursor *cur, const char *theme) {
+static int load_cursor_theme(struct chrm_cursor *cur, const char *theme) {
   const char *sys_icons_dir = "/usr/share/icons";
   char local_icons_dir[256];
 
   const char *homepath = getenv("HOME");
   if (!homepath) {
-    c_log(C_LOG_ERROR, "couldn't get 'HOME' env var");
+    chrm_log(CHRM_LOG_ERROR, "couldn't get 'HOME' env var");
     return 1;
   }
   snprintf(local_icons_dir, sizeof(local_icons_dir), "%s/.local/share/icons", homepath);
@@ -121,15 +121,15 @@ static int load_cursor_theme(struct c_cursor *cur, const char *theme) {
     cur->dir = _CUR_LOCAL_DIR;
     goto out; 
   }
-  c_log(C_LOG_DEBUG, "'%s' not found in %s", theme, local_icons_dir);
+  chrm_log(CHRM_LOG_DEBUG, "'%s' not found in %s", theme, local_icons_dir);
 
   if ((shapes = read_dir(cur, sys_icons_dir, theme))) {
     cur->dir = _CUR_SYS_DIR;
     goto out;
   }
-  c_log(C_LOG_DEBUG, "'%s' not found in %s", theme, sys_icons_dir);
+  chrm_log(CHRM_LOG_DEBUG, "'%s' not found in %s", theme, sys_icons_dir);
 
-  c_log(C_LOG_INFO, "couldn't find '%s' cursor theme. loading default");
+  chrm_log(CHRM_LOG_INFO, "couldn't find '%s' cursor theme. loading default");
   shapes = read_cursor_dir(cur, sys_icons_dir, "default");
   if (!shapes)
     return 1;
@@ -141,23 +141,23 @@ out:
   return 0;
 }
 
-int c_cursor_load(struct c_cursor *cur, const char *theme, size_t size) {
+int chrm_cursor_load(struct chrm_cursor *cur, const char *theme, size_t size) {
   cur->size = size;
 
   if (cur->impl->create(cur, &cur->impl->data, cur->impl->userdata)) {
-    c_log(C_LOG_ERROR, "failed to create cursor");
+    chrm_log(CHRM_LOG_ERROR, "failed to create cursor");
     goto error;
   }
 
   if (load_cursor_theme(cur, theme)) {
-    c_log(C_LOG_ERROR, "failed to load cursor theme");
+    chrm_log(CHRM_LOG_ERROR, "failed to load cursor theme");
     goto load_error;
   }
 
-  c_log(C_LOG_INFO, "cursor: %s. size: %d", cur->theme, cur->size);
-  for (int i = 0; i <= C_CURSOR_ALL_RESIZE; i++) {
+  chrm_log(CHRM_LOG_INFO, "cursor: %s. size: %d", cur->theme, cur->size);
+  for (int i = 0; i <= CHRM_CURSOR_ALL_RESIZE; i++) {
     if (cur->shapes & ENUM_FLAG(i)) {
-      c_log(C_LOG_INFO, "  shape %s (%d)", str_cursor_shape(i), i);
+      chrm_log(CHRM_LOG_INFO, "  shape %s (%d)", str_cursor_shape(i), i);
     }
   }
 
@@ -189,25 +189,25 @@ static void unset_timer(int fd) {
   timerfd_settime(fd, 0, &t, NULL);
 }
 
-C_EVENT_CALLBACK on_frame_swap(struct c_event_loop *loop, int fd, void *userdata) {
-  struct c_cursor *cur = userdata;
+CHRM_EVENT_CALLBACK on_frame_swap(struct chrm_event_loop *loop, int fd, void *userdata) {
+  struct chrm_cursor *cur = userdata;
   cur->frame = cur->frame->next;
   
   uint64_t expiry_c;
   if (read(fd, &expiry_c, sizeof(expiry_c)) == -1) {
-    c_log_errno(C_LOG_ERROR, "failed to read");
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to read");
   }
 
   if (cursor_write(cur, cur->frame->image, cur->max_size * cur->max_size * 4)) {
-    c_log(C_LOG_ERROR, "failed to write frame");
+    chrm_log(CHRM_LOG_ERROR, "failed to write frame");
   }
-  return C_EVENT_OK;
+  return CHRM_EVENT_OK;
 }
 
 
-int c_cursor_set_shape(struct c_cursor *cur, enum c_cursor_shape shape) {
+int chrm_cursor_set_shape(struct chrm_cursor *cur, enum chrm_cursor_shape shape) {
   if (!(ENUM_FLAG(shape) & cur->shapes)) {
-    c_log(C_LOG_WARNING, "can't set specified shape. '%s' shape isn't available", str_cursor_shape(shape));
+    chrm_log(CHRM_LOG_WARNING, "can't set specified shape. '%s' shape isn't available", str_cursor_shape(shape));
     return 0;
   }
 
@@ -215,10 +215,10 @@ int c_cursor_set_shape(struct c_cursor *cur, enum c_cursor_shape shape) {
 
   if (cur->frame) {
     unset_timer(cur->timer_fd);
-    c_xcursor_unload_image(cur);
+    chrm_xcursor_unload_image(cur);
   }
 
-  if (c_xcursor_load_image(cur)) return 1;
+  if (chrm_xcursor_load_image(cur)) return 1;
 
   if (cursor_write(cur, cur->frame->image, cur->max_size * cur->max_size * 4)) goto error;
 
@@ -226,15 +226,15 @@ int c_cursor_set_shape(struct c_cursor *cur, enum c_cursor_shape shape) {
     if (!cur->timer_fd) {
       int timer_fd = timerfd_create(CLOCK_MONOTONIC, 0);
       if (timer_fd == -1) {
-        c_log_errno(C_LOG_ERROR, "failed to create timerfd");
+        chrm_log_errno(CHRM_LOG_ERROR, "failed to create timerfd");
         goto error;
       }
       cur->timer_fd = timer_fd;
-      c_event_loop_add(cur->loop, cur->timer_fd, on_frame_swap, cur);
+      chrm_event_loop_add(cur->loop, cur->timer_fd, on_frame_swap, cur);
     }
 
     if (set_timer(cur->timer_fd, cur->frame->wait_ms)) {
-      c_log_errno(C_LOG_ERROR, "failed to set timer");
+      chrm_log_errno(CHRM_LOG_ERROR, "failed to set timer");
       goto error;
     }
   }
@@ -242,31 +242,31 @@ int c_cursor_set_shape(struct c_cursor *cur, enum c_cursor_shape shape) {
   return 0;
 
 error:
-  c_xcursor_unload_image(cur);
+  chrm_xcursor_unload_image(cur);
   return 1;
 }
 
-int c_cursor_move(struct c_cursor *cur, double x, double y) {
+int chrm_cursor_move(struct chrm_cursor *cur, double x, double y) {
   return cur->impl->move(cur, x, y, cur->impl->data);
 }
 
-struct c_cursor *c_cursor_init(struct c_output_manager *mgr, struct c_event_loop *loop) {
-  struct c_cursor *cur = calloc(1, sizeof(*cur));
+struct chrm_cursor *chrm_cursor_init(struct chrm_output_manager *mgr, struct chrm_event_loop *loop) {
+  struct chrm_cursor *cur = calloc(1, sizeof(*cur));
   if (!cur) {
-    c_log_errno(C_LOG_ERROR, "failed to allocate c_cursor");
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to allocate chrm_cursor");
     return NULL;
   }
 
-  cur->output = c_list_get(mgr->outputs, 0);
+  cur->output = chrm_list_get(mgr->outputs, 0);
   assert(cur->output);
 
   cur->loop = loop;
 
-	char *cursor_type = getenv("CUTS_HARDWARE_CURSOR");
+	char *cursor_type = getenv("CHARM_HARDWARE_CURSOR");
   if (cursor_type) {
     if (*cursor_type == '1') goto hw;
     else {
-      c_log(C_LOG_WARNING, "software cursor isn't implemented yet. using hardware cursor");
+      chrm_log(CHRM_LOG_WARNING, "software cursor isn't implemented yet. using hardware cursor");
       goto hw;
     }
 
@@ -279,8 +279,8 @@ hw:
   return cur;
 }
 
-void c_cursor_free(struct c_cursor *cur) {
-  if (cur->frame) c_xcursor_unload_image(cur);
+void chrm_cursor_free(struct chrm_cursor *cur) {
+  if (cur->frame) chrm_xcursor_unload_image(cur);
   if (cur->impl->data) cur->impl->free(cur, cur->impl->data);
   free(cur);
 }

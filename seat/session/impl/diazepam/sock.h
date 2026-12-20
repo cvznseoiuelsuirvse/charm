@@ -1,8 +1,8 @@
-#ifndef CUTS_BACKEND_SEAT_SOCK_H
-#define CUTS_BACKEND_SEAT_SOCK_H
+#ifndef CHARM_BACKEND_SEAT_SOCK_H
+#define CHARM_BACKEND_SEAT_SOCK_H
 
 #define DIAZEPAM_SOCKET_FLAGS SOCK_STREAM | SOCK_CLOEXEC
-#define DIAZEPAM_SOCKET_PATH "/tmp/cuts-diazepam.sock"
+#define DIAZEPAM_SOCKET_PATH "/tmp/charm-diazepam.sock"
 
 #include <stdint.h>
 	

@@ -1,14 +1,14 @@
-#ifndef CUTS_WAYLAND_IMPL_VIEWPORTER_H
-#define CUTS_WAYLAND_IMPL_VIEWPORTER_H
+#ifndef CHARM_WAYLAND_IMPL_VIEWPORTER_H
+#define CHARM_WAYLAND_IMPL_VIEWPORTER_H
 
 #include "wayland/types.h"
 
-enum c_wp_viewport_state_commited {
-  C_WP_VIEWPORT_STATE_SRC = 1 << 0,
-  C_WP_VIEWPORT_STATE_DST = 1 << 1,
+enum chrm_wp_viewport_state_commited {
+  CHRM_WP_VIEWPORT_STATE_SRC = 1 << 0,
+  CHRM_WP_VIEWPORT_STATE_DST = 1 << 1,
 };
 
-struct c_wp_viewport_state {
+struct chrm_wp_viewport_state {
   uint32_t commited;
 
   struct { 
@@ -17,17 +17,17 @@ struct c_wp_viewport_state {
   } src;
 
   struct {
-    c_wl_int width, height;
+    chrm_wl_int width, height;
   } dst;
 };
 
-struct c_wp_viewport {
-  C_WL_BASE;
-  struct c_wl_surface *surface;
+struct chrm_wp_viewport {
+  CHRM_WL_BASE;
+  struct chrm_wl_surface *surface;
 
-  struct c_wp_viewport_state pending, active;
+  struct chrm_wp_viewport_state pending, active;
 };
 
-int c_wp_viewport_state_apply(struct c_wp_viewport *viewport);
+int chrm_wp_viewport_state_apply(struct chrm_wp_viewport *viewport);
 
 #endif

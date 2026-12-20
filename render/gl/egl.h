@@ -1,11 +1,11 @@
-#ifndef CUTS_RENDER_GL_EGL_H
-#define CUTS_RENDER_GL_EGL_H
+#ifndef CHARM_RENDER_GL_EGL_H
+#define CHARM_RENDER_GL_EGL_H
 
 #include <stdio.h>
 #include <gbm.h>
 #include "render/types.h"
 
-struct c_egl {
+struct chrm_egl {
 	EGLDisplay  display; 
 	EGLContext  context;
 
@@ -31,14 +31,14 @@ struct c_egl {
 
 };
 
-struct c_egl *c_egl_init(struct gbm_device *device);
-void c_egl_free(struct c_egl *egl);
+struct chrm_egl *chrm_egl_init(struct gbm_device *device);
+void chrm_egl_free(struct chrm_egl *egl);
 
-struct c_format *c_egl_query_formats(struct c_egl *egl, size_t *n_entries);
-EGLImageKHR c_egl_create_image_from_dmabuf(struct c_egl *egl, struct c_dmabuf *dmabuf);
+struct chrm_format *chrm_egl_query_formats(struct chrm_egl *egl, size_t *n_entries);
+EGLImageKHR chrm_egl_create_image_from_dmabuf(struct chrm_egl *egl, struct chrm_dmabuf *dmabuf);
 
-EGLSyncKHR c_egl_create_sync(struct c_egl *egl);
-void c_egl_destroy_sync(struct c_egl *egl, EGLSyncKHR sync);
-EGLint c_egl_dup_fence_fd(struct c_egl *egl, EGLSyncKHR sync);
+EGLSyncKHR chrm_egl_create_sync(struct chrm_egl *egl);
+void chrm_egl_destroy_sync(struct chrm_egl *egl, EGLSyncKHR sync);
+EGLint chrm_egl_dup_fence_fd(struct chrm_egl *egl, EGLSyncKHR sync);
 
 #endif

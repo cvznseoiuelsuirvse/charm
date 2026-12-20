@@ -1,5 +1,5 @@
-#ifndef CUTS_WAYLAND_SERVER_H
-#define CUTS_WAYLAND_SERVER_H
+#ifndef CHARM_WAYLAND_SERVER_H
+#define CHARM_WAYLAND_SERVER_H
 
 #include "wayland/types.h"
 #include "util/map.h"
@@ -8,69 +8,69 @@
 #define DISPATCH_FATAL_ERR  -2
 #define DISPATCH_CLIENT_ERR -3
 
-#define C_WL_OBJECT_NEW_SERVER_ID 0
+#define CHRM_WL_OBJECT_NEW_SERVER_ID 0
 
-#define C_WL_CHECK_IF_REGISTERED(id, object) \
-  (object) = c_wl_object_get(conn, (id)); \
-  if (!(object)) c_wl_error_set_and_return(args[0].u, 0, "object %d not registered", (id))
+#define CHRM_WL_CHECK_IF_REGISTERED(id, object) \
+  (object) = chrm_wl_object_get(conn, (id)); \
+  if (!(object)) chrm_wl_error_set_and_return(args[0].u, 0, "object %d not registered", (id))
 
-#define C_WL_CHECK_IF_NOT_REGISTERED(id, object) \
-  (object) = c_wl_object_get(conn, (id)); \
-  if ((object)) c_wl_error_set_and_return(args[0].u, 0, "object %d already registered", (id))
+#define CHRM_WL_CHECK_IF_NOT_REGISTERED(id, object) \
+  (object) = chrm_wl_object_get(conn, (id)); \
+  if ((object)) chrm_wl_error_set_and_return(args[0].u, 0, "object %d already registered", (id))
 
-#define c_wl_error_set_and_return(object_id, code, msg, ...) \
+#define chrm_wl_error_set_and_return(object_id, code, msg, ...) \
   do { \
   _c_wl_error_set(object_id, code, "%s#%d: " msg, __func__, object_id __VA_OPT__(,) __VA_ARGS__); \
   return DISPATCH_PROTO_ERR; \
   } while (0); \
 
-#define c_wl_self(conn, args) c_wl_object_get(conn, args[0].o)
+#define chrm_wl_self(conn, args) chrm_wl_object_get(conn, args[0].o)
 
-#define C_WL_DESTRUCTOR(conn, args)                                            \
+#define CHRM_WL_DESTRUCTOR(conn, args)                                            \
   do {                                                                         \
-    c_wl_object_del(conn, args[0].o);                                          \
+    chrm_wl_object_del(conn, args[0].o);                                          \
     return 0;                                                                  \
   } while (0);
 
-struct c_wl_display;
-struct c_wl_message {
-	c_wl_object_id id;
+struct chrm_wl_display;
+struct chrm_wl_message {
+	chrm_wl_object_id id;
 	uint32_t op;
 	const char signature[16];
 	const char event_name[128];
 };
 
-struct c_wl_request {
+struct chrm_wl_request {
 	char    name[256];
-	int   (*impl)(struct c_wl_connection *, c_wl_args);
+	int   (*impl)(struct chrm_wl_connection *, chrm_wl_args);
 	size_t  nargs;
 	char    signature[16];
 };
 
-struct c_wl_object *c_wl_object_add(struct c_wl_connection *conn,
-                                    c_wl_new_id id, uint32_t version,
-                                    const struct c_wl_interface *interface,
+struct chrm_wl_object *chrm_wl_object_add(struct chrm_wl_connection *conn,
+                                    chrm_wl_new_id id, uint32_t version,
+                                    const struct chrm_wl_interface *interface,
                                     void *data);
-struct c_wl_object *c_wl_object_get(struct c_wl_connection *conn,
-                                    c_wl_object_id id);
-int c_wl_object_del(struct c_wl_connection *conn, c_wl_object_id id);
+struct chrm_wl_object *chrm_wl_object_get(struct chrm_wl_connection *conn,
+                                    chrm_wl_object_id id);
+int chrm_wl_object_del(struct chrm_wl_connection *conn, chrm_wl_object_id id);
 
-struct c_wl_connection *c_wl_connection_init(int client_fd,
-                                             struct c_wl_display *display);
-int c_wl_connection_free(struct c_wl_connection * conn);
-int c_wl_connection_post(struct c_wl_connection * conn, struct c_wl_message * msg, size_t nargs, ...);
-int c_wl_connection_flush(struct c_wl_connection *conn);
-int c_wl_connection_dispatch(struct c_wl_connection * conn);
-void c_wl_connection_callback_done(struct c_wl_connection * conn,
-                                   c_wl_object_id id);
-struct c_wl_display *c_wl_connection_get_display(struct c_wl_connection *
+struct chrm_wl_connection *chrm_wl_connection_init(int client_fd,
+                                             struct chrm_wl_display *display);
+int chrm_wl_connection_free(struct chrm_wl_connection * conn);
+int chrm_wl_connection_post(struct chrm_wl_connection * conn, struct chrm_wl_message * msg, size_t nargs, ...);
+int chrm_wl_connection_flush(struct chrm_wl_connection *conn);
+int chrm_wl_connection_dispatch(struct chrm_wl_connection * conn);
+void chrm_wl_connection_callback_done(struct chrm_wl_connection * conn,
+                                   chrm_wl_object_id id);
+struct chrm_wl_display *chrm_wl_connection_get_display(struct chrm_wl_connection *
                                                  conn);
-struct c_map *c_wl_connection_get_objects(struct c_wl_connection * conn);
+struct chrm_map *chrm_wl_connection_get_objects(struct chrm_wl_connection * conn);
 
-int _c_wl_error_set(c_wl_object_id object_id, c_wl_int code, c_wl_string msg,
+int _c_wl_error_set(chrm_wl_object_id object_id, chrm_wl_int code, chrm_wl_string msg,
                     ...);
-void c_wl_error_send(struct c_wl_connection * conn);
+void chrm_wl_error_send(struct chrm_wl_connection * conn);
 
-int c_wl_serial();
+int chrm_wl_serial();
 
 #endif

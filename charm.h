@@ -1,5 +1,5 @@
-#ifndef CUTS_H
-#define CUTS_H
+#ifndef CHARM_H
+#define CHARM_H
 
 #include <stdint.h>
 #include <xkbcommon/xkbcommon.h>

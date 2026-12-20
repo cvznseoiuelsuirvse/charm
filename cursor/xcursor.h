@@ -1,10 +1,10 @@
-#ifndef CUTS_CURSOR_XCURSOR_H
-#define CUTS_CURSOR_XCURSOR_H
+#ifndef CHARM_CURSOR_XCURSOR_H
+#define CHARM_CURSOR_XCURSOR_H
 
 #include "cursor/cursor.h"
 
-const char *str_cursor_shape(enum c_cursor_shape shape);
-void c_xcursor_unload_image(struct c_cursor *cur);
-int c_xcursor_load_image(struct c_cursor *cur);
+const char *str_cursor_shape(enum chrm_cursor_shape shape);
+void chrm_xcursor_unload_image(struct chrm_cursor *cur);
+int chrm_xcursor_load_image(struct chrm_cursor *cur);
 
 #endif

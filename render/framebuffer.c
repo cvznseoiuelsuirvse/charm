@@ -13,19 +13,19 @@
 
 #define MAX_PLANES 4
 
-void c_framebuffer_destroy(struct c_framebuffer *buf) {
+void chrm_framebuffer_destroy(struct chrm_framebuffer *buf) {
   if (buf->texture) glDeleteTextures(1, &buf->texture);
   if (buf->drm_fb_id) drmModeRmFB(buf->drm_fd, buf->drm_fb_id);
   if (buf->egl_image) eglDestroyImage(buf->display, buf->egl_image);
   free(buf);
 }
 
-struct c_framebuffer *c_framebuffer_create(struct c_renderer *renderer,
+struct chrm_framebuffer *chrm_framebuffer_create(struct chrm_renderer *renderer,
                                            int drm_fd,
                                            struct gbm_device *gbm_device,
                                            uint32_t width, uint32_t height) {
   int success = 1;
-  struct c_framebuffer *buf = calloc(1, sizeof(*buf));
+  struct chrm_framebuffer *buf = calloc(1, sizeof(*buf));
   if (!buf) {
     return NULL;
   }
@@ -37,8 +37,8 @@ struct c_framebuffer *c_framebuffer_create(struct c_renderer *renderer,
   struct gbm_bo *gbm_bo = gbm_bo_create(gbm_device, width, height, buf->drm_format, 
       GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING);
   if (!gbm_bo) {
-    c_log_errno(C_LOG_ERROR, "gbm_bo_create failed");
-    c_framebuffer_destroy(buf);
+    chrm_log_errno(CHRM_LOG_ERROR, "gbm_bo_create failed");
+    chrm_framebuffer_destroy(buf);
     return NULL;
   }
 
@@ -47,7 +47,7 @@ struct c_framebuffer *c_framebuffer_create(struct c_renderer *renderer,
   uint32_t offsets[MAX_PLANES] = {0};
   uint64_t modifier[MAX_PLANES] = {0};
 
-  struct c_dmabuf dmabuf = {
+  struct chrm_dmabuf dmabuf = {
     .width = width,
     .height = height,
     .drm_format = buf->drm_format,
@@ -56,7 +56,7 @@ struct c_framebuffer *c_framebuffer_create(struct c_renderer *renderer,
   };
 
   for (size_t i = 0; i < dmabuf.n_planes; i++) {
-    struct c_dmabuf_plane *plane = &dmabuf.planes[i];
+    struct chrm_dmabuf_plane *plane = &dmabuf.planes[i];
     plane->fd = gbm_bo_get_fd(gbm_bo);
     plane->stride = gbm_bo_get_stride(gbm_bo);
     plane->offset = gbm_bo_get_offset(gbm_bo, i);
@@ -73,18 +73,18 @@ struct c_framebuffer *c_framebuffer_create(struct c_renderer *renderer,
                                    DRM_MODE_FB_MODIFIERS);
 
   if (ret < 0) {
-    c_log_errno(C_LOG_WARNING, "falling back to drmModeAddFB2. "
+    chrm_log_errno(CHRM_LOG_WARNING, "falling back to drmModeAddFB2. "
         "drmModeAddFB2WithModifiers(format=0x%"PRIX32", modifier=0x%"PRIX64") failed", buf->drm_format, modifier[0]);
 
     if (drmModeAddFB2(drm_fd, width, height, buf->drm_format, handles, pitches, offsets, &buf->drm_fb_id, 0) < 0) {
-      c_log_errno(C_LOG_ERROR, "drmModeAddFB2(format=0x%"PRIX32") failed", buf->drm_format);
+      chrm_log_errno(CHRM_LOG_ERROR, "drmModeAddFB2(format=0x%"PRIX32") failed", buf->drm_format);
       success = 0;
       goto out;
 
     }
   }
 
-  buf->egl_image = c_egl_create_image_from_dmabuf(renderer->egl, &dmabuf);
+  buf->egl_image = chrm_egl_create_image_from_dmabuf(renderer->egl, &dmabuf);
 
   for (uint32_t i = 0; i < dmabuf.n_planes; i++) {
     close(dmabuf.planes[i].fd);
@@ -95,12 +95,12 @@ struct c_framebuffer *c_framebuffer_create(struct c_renderer *renderer,
     goto out;
   }
  
-  success = !c_gles_gen_framebuffer(renderer->gl, buf);
+  success = !chrm_gles_gen_framebuffer(renderer->gl, buf);
 
 out:
   gbm_bo_destroy(gbm_bo);
   if (!success) {
-    c_framebuffer_destroy(buf);
+    chrm_framebuffer_destroy(buf);
     buf = NULL;
   }
 

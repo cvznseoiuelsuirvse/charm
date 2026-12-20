@@ -94,7 +94,7 @@ static int read_font(FILE *f, size_t table_offset, size_t length, struct font *f
   assert(length > sizeof(header));
 
   if (!read_at(&header, sizeof(header), 1, table_offset, f)) {
-    c_log_errno(C_LOG_ERROR, "failed to read name table header");
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to read name table header");
     return 1;
   }
 
@@ -104,7 +104,7 @@ static int read_font(FILE *f, size_t table_offset, size_t length, struct font *f
   for (size_t i = 0; i < count; i++) {
     struct font_name_record record;
     if (!read_at(&record, sizeof(record), 1, table_offset + sizeof(header) + i * sizeof(record), f)) {
-      c_log_errno(C_LOG_ERROR, "failed to read name record %zu", i);
+      chrm_log_errno(CHRM_LOG_ERROR, "failed to read name record %zu", i);
       return 1;
     }
 
@@ -119,7 +119,7 @@ static int read_font(FILE *f, size_t table_offset, size_t length, struct font *f
     assert(length <= sizeof(buf));
 
     if (!read_at(buf, 1, length, table_offset + string_offset + offset, f)) {
-      c_log_errno(C_LOG_ERROR, "failed to read '%s' name string", name_id_to_string(name_id));
+      chrm_log_errno(CHRM_LOG_ERROR, "failed to read '%s' name string", name_id_to_string(name_id));
       return 1;
     }
 
@@ -149,7 +149,7 @@ static int read_font(FILE *f, size_t table_offset, size_t length, struct font *f
 static int get_font(const char *path, struct font *font) {
   FILE *f = fopen(path, "rb");
   if (!f) {
-    c_log(C_LOG_ERROR, "failed to open %s\n", path);
+    chrm_log(CHRM_LOG_ERROR, "failed to open %s\n", path);
     return 1;
   }
 
@@ -158,7 +158,7 @@ static int get_font(const char *path, struct font *font) {
   size_t read_items = fread(&font_dir, sizeof(font_dir), 1, f);
 
   if (read_items < 1) {
-    c_log(C_LOG_ERROR, "failed to read font directory\n");
+    chrm_log(CHRM_LOG_ERROR, "failed to read font directory\n");
     ret = 1;
     goto out;
   }
@@ -167,7 +167,7 @@ static int get_font(const char *path, struct font *font) {
   struct font_table_dir table;
   for (size_t i = 0; i < num_tables; i++) {
     if (!read_at(&table, sizeof(table), 1, sizeof(struct font_dir) + i * sizeof(table), f)) {
-      c_log_errno(C_LOG_ERROR, "failed to read table %zu", i);
+      chrm_log_errno(CHRM_LOG_ERROR, "failed to read table %zu", i);
       ret = 1;
       goto out;
     }
@@ -190,7 +190,7 @@ out:
   return ret;
 }
 
-static int walk_dir(const char *path, c_list *fonts) {
+static int walk_dir(const char *path, chrm_list *fonts) {
   int ret = 0;
   DIR *dirp = opendir(path);
   if (!dirp) return ret;
@@ -211,19 +211,19 @@ static int walk_dir(const char *path, c_list *fonts) {
       if (STREQ(ext, "ttf") || STREQ(ext, "otf")) {
         struct font font = {0};
         if (get_font(fullpath, &font)) {
-          c_log(C_LOG_ERROR, "failed to get '%s' font", fullpath);
+          chrm_log(CHRM_LOG_ERROR, "failed to get '%s' font", fullpath);
           ret = 1;
           goto out;
         }
 
-        c_list_push(fonts, &font, sizeof(font));
+        chrm_list_push(fonts, &font, sizeof(font));
       }
     }
   }
 
   if (errno) {
     ret = 1;
-    c_log_errno(C_LOG_ERROR, "failed to read %s", path);
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to read %s", path);
   }
 
 out:
@@ -235,78 +235,78 @@ int fonts_find_fontpath(const char *family, const char *subfamily, char *out, si
   int ret = 1;
 
   struct fc_config cfg = {
-    .dirs = c_list_new(),
-    .aliases = c_map_new(32),
+    .dirs = chrm_list_new(),
+    .aliases = chrm_map_new(32),
   };
 
   int error = fc_get_config(&cfg);
   if (error == -1) {
-    c_log(C_LOG_ERROR, "failed to get font config (%d)", error);
+    chrm_log(CHRM_LOG_ERROR, "failed to get font config (%d)", error);
     goto out;
   }
 
-  c_list *fonts = c_list_new();
+  chrm_list *fonts = chrm_list_new();
   char *dir;
-  c_list_for_each(cfg.dirs, dir) {
+  chrm_list_for_each(cfg.dirs, dir) {
     if (walk_dir(dir, fonts)) {
-      c_log(C_LOG_ERROR, "failed to walk '%s' directory", dir);
+      chrm_log(CHRM_LOG_ERROR, "failed to walk '%s' directory", dir);
       ret = 1;
       goto out_no_selected;
     }
   }
 
-  c_list *selected_group = NULL;
+  chrm_list *selected_group = NULL;
 
   uint64_t k;
-  c_list *l;
-  c_map_for_each(cfg.aliases, k, l) {
+  chrm_list *l;
+  chrm_map_for_each(cfg.aliases, k, l) {
     if (hash_string(family) == k) {
-      c_log(C_LOG_DEBUG, "'%s' font group:", family);
+      chrm_log(CHRM_LOG_DEBUG, "'%s' font group:", family);
       char *name;
-      c_list_for_each(l, name) {
-        c_log(C_LOG_DEBUG, "  %s", name);
+      chrm_list_for_each(l, name) {
+        chrm_log(CHRM_LOG_DEBUG, "  %s", name);
       }
       selected_group = l;
       break;
 
     } else {
-      c_list_destroy(l);
+      chrm_list_destroy(l);
     }
   }
 
   struct font *f;
   if (selected_group) {
     char *font;
-    c_list_for_each(selected_group, font) {
-      c_list_for_each(fonts, f) {
+    chrm_list_for_each(selected_group, font) {
+      chrm_list_for_each(fonts, f) {
         if (STREQ(f->family, font) && STREQ(f->subfamily, subfamily)) {
           ret = 0;
           snprintf(out, out_size, "%s", f->path);
-          c_log(C_LOG_INFO, "font selected: %s (%s)", f->family, f->subfamily);
+          chrm_log(CHRM_LOG_INFO, "font selected: %s (%s)", f->family, f->subfamily);
           goto out_with_selected;
         }
       }
     }
 
   } else {
-    c_list_for_each(fonts, f) {
+    chrm_list_for_each(fonts, f) {
       if (STREQ(f->family, family) && STREQ(f->subfamily, subfamily)) {
         ret = 0;
         snprintf(out, out_size, "%s", f->path);
-        c_log(C_LOG_INFO, "font selected: %s (%s)", f->family, f->subfamily);
+        chrm_log(CHRM_LOG_INFO, "font selected: %s (%s)", f->family, f->subfamily);
         goto out_no_selected;
       }
     }
   }
 
 out_with_selected:
-  c_list_destroy(selected_group);
+  chrm_list_destroy(selected_group);
 
 out_no_selected:
-  c_list_destroy(fonts);
+  chrm_list_destroy(fonts);
 
 out:
-  c_list_destroy(cfg.dirs);
-  c_map_destroy(cfg.aliases);
+  chrm_list_destroy(cfg.dirs);
+  chrm_map_destroy(cfg.aliases);
   return ret;
 }

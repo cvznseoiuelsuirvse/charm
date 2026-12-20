@@ -7,11 +7,11 @@
 
 #define drm_call(func, err_label, ...)                                         \
   if (func(__VA_ARGS__)) {                                                     \
-    c_log_errno(C_LOG_ERROR, #func " failed");                                 \
+    chrm_log_errno(CHRM_LOG_ERROR, #func " failed");                                 \
     goto err_label;                                                            \
   }
 
-void c_drm_sync_object_free(struct c_drm_sync_object *syncobj) {
+void chrm_drm_sync_object_free(struct chrm_drm_sync_object *syncobj) {
   if (syncobj->handle)
     drm_call(drmSyncobjDestroy, out, syncobj->drm_fd, syncobj->handle);
 
@@ -19,10 +19,10 @@ out:
   free(syncobj);
 }
 
-struct c_drm_sync_object *c_drm_sync_object_init(int drm_fd) {
-  struct c_drm_sync_object *syncobj = calloc(1, sizeof(*syncobj));
+struct chrm_drm_sync_object *chrm_drm_sync_object_init(int drm_fd) {
+  struct chrm_drm_sync_object *syncobj = calloc(1, sizeof(*syncobj));
   if (!syncobj) {
-    c_log_errno(C_LOG_ERROR, "failed to allocate syncobj");
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to allocate syncobj");
     return NULL;
   }
 
@@ -33,11 +33,11 @@ struct c_drm_sync_object *c_drm_sync_object_init(int drm_fd) {
   return syncobj;
 
 error:
-  c_drm_sync_object_free(syncobj);
+  chrm_drm_sync_object_free(syncobj);
   return NULL;
 }
 
-int c_drm_import_sync_file(struct c_drm_sync_object *syncobj, int sync_file_fd) {
+int chrm_drm_import_sync_file(struct chrm_drm_sync_object *syncobj, int sync_file_fd) {
   uint32_t handle;
   syncobj->point++;
 
@@ -55,7 +55,7 @@ error:
   return -1;
 }
 
-int c_drm_export_sync_file(struct c_drm_sync_object *syncobj) {
+int chrm_drm_export_sync_file(struct chrm_drm_sync_object *syncobj) {
   int sync_file_fd;
   uint32_t handle;
 

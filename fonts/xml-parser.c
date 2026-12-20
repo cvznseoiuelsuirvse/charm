@@ -42,7 +42,7 @@ int xml_parser_parse(struct xml_parser *parser, char *buffer, size_t buffer_len)
       }
 
       if (inside_brackets) {
-        c_log(C_LOG_ERROR, "illegal tag opening. cursor already inside brackets\n"
+        chrm_log(CHRM_LOG_ERROR, "illegal tag opening. cursor already inside brackets\n"
                            "AT: %.*s\n", 20, buffer + cur);
         return -1;
       }
@@ -64,7 +64,7 @@ int xml_parser_parse(struct xml_parser *parser, char *buffer, size_t buffer_len)
 
     } else if (c == '>') {
       if (!inside_brackets) {
-        c_log(C_LOG_ERROR, "illegal tag closing. cursor outside of brackets\n"
+        chrm_log(CHRM_LOG_ERROR, "illegal tag closing. cursor outside of brackets\n"
                            "AT: %.*s\n", 200, buffer + cur - 100);
         return -1;
       }
@@ -95,7 +95,7 @@ int xml_parser_parse(struct xml_parser *parser, char *buffer, size_t buffer_len)
         reading_tag_attr_value = 1;
 
         if (attrs_n >= LENGTH(attrs)) {
-          c_log(C_LOG_ERROR, "too many attrs");
+          chrm_log(CHRM_LOG_ERROR, "too many attrs");
           return -1;
         }
 

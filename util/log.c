@@ -16,13 +16,13 @@ static int      __color = 0;
 #define _printf(...) fprintf(LOG_STREAM, __VA_ARGS__)
 #define _vprintf(...) vfprintf(LOG_STREAM, __VA_ARGS__)
 
-static const char *log_level_string(enum c_log_level level) {
+static const char *log_level_string(enum chrm_log_level level) {
 	switch (level) {
-		case C_LOG_ERROR: 	return "ERROR";
-		case C_LOG_INFO: 	  return "INFO";
-		case C_LOG_DEBUG: 	return "DEBUG";
-		case C_LOG_WARNING: return "WARNING";
-		case C_LOG_WAYLAND: return "WAYLAND";
+		case CHRM_LOG_ERROR: 	return "ERROR";
+		case CHRM_LOG_INFO: 	  return "INFO";
+		case CHRM_LOG_DEBUG: 	return "DEBUG";
+		case CHRM_LOG_WARNING: return "WARNING";
+		case CHRM_LOG_WAYLAND: return "WAYLAND";
     default:            return "LOG";
 	}
 }
@@ -38,30 +38,30 @@ void format_ms(int ms, char *buffer, size_t buffer_size) {
   snprintf(buffer, buffer_size, "%02lld:%02lld:%02d:%02d.%03d", days, hours, min, sec, msec);
 }
 
-void _c_log(enum c_log_level level, const char *file, int line, int insert_nl, const char *format, ...) {
+void _c_log(enum chrm_log_level level, const char *file, int line, int insert_nl, const char *format, ...) {
   if (!(level & __log_mask)) return;
 
   char time_format[64];
-  format_ms(c_since_start_ms(), time_format, sizeof(time_format));
+  format_ms(chrm_since_start_ms(), time_format, sizeof(time_format));
 
   va_list args;
   va_start(args, format);
 
   if (__color && isatty(LOG_STREAM_FD)) {
     switch (level) {
-      case C_LOG_ERROR:
+      case CHRM_LOG_ERROR:
         _printf("\033[31m[%s] [%s %s:%d] ", time_format, log_level_string(level), file, line);
         break;
 
-      case C_LOG_WARNING:
+      case CHRM_LOG_WARNING:
         _printf("\033[33m[%s] [%s %s:%d] ", time_format, log_level_string(level), file, line);
         break;
 
-      case C_LOG_INFO:
+      case CHRM_LOG_INFO:
         _printf("\033[34m[%s] [%s %s:%d] ", time_format, log_level_string(level), file, line);
         break;
 
-      case C_LOG_DEBUG:
+      case CHRM_LOG_DEBUG:
         _printf("\033[37;2m[%s] [%s %s:%d] ", time_format, log_level_string(level), file, line);
         break;
 
@@ -85,12 +85,12 @@ void _c_log(enum c_log_level level, const char *file, int line, int insert_nl, c
   va_end(args);
 }
 
-void c_log_wl_request(struct c_wl_connection *conn, struct c_wl_object *object, struct c_wl_request *request, union c_wl_arg *args) {
-  if (!(C_LOG_WAYLAND & __log_mask)) return;
-  const struct c_wl_interface *iface = object->iface;
-  c_log2(C_LOG_WAYLAND, " REQ (%p) %s#%lu.%s(", conn, iface->name, object->id, request->name);
+void chrm_log_wl_request(struct chrm_wl_connection *conn, struct chrm_wl_object *object, struct chrm_wl_request *request, union chrm_wl_arg *args) {
+  if (!(CHRM_LOG_WAYLAND & __log_mask)) return;
+  const struct chrm_wl_interface *iface = object->iface;
+  chrm_log2(CHRM_LOG_WAYLAND, " REQ (%p) %s#%lu.%s(", conn, iface->name, object->id, request->name);
 
-  c_wl_array *arr;
+  chrm_wl_array *arr;
   for (size_t i = 1; i <= request->nargs; i++) {
     uint8_t c = request->signature[i-1];
 
@@ -104,7 +104,7 @@ void c_log_wl_request(struct c_wl_connection *conn, struct c_wl_object *object, 
         break;
 
       case 'f': 
-        _printf("%f", c_wl_fixed_to_double(args[i].f));
+        _printf("%f", chrm_wl_fixed_to_double(args[i].f));
         break;
 
       case 'o': 
@@ -146,13 +146,13 @@ void c_log_wl_request(struct c_wl_connection *conn, struct c_wl_object *object, 
 }
 
 
-void c_log_wl_event(struct c_wl_connection *conn, struct c_wl_object *object, const char *event_name, 
-					   union c_wl_arg *args, size_t nargs, const char *signature) {
-  if (!(C_LOG_WAYLAND & __log_mask)) return;
-  const struct c_wl_interface *iface = object->iface;
-  c_log2(C_LOG_WAYLAND, "EVT (%p) %s#%lu.%s(", conn, iface->name, object->id, event_name);
+void chrm_log_wl_event(struct chrm_wl_connection *conn, struct chrm_wl_object *object, const char *event_name, 
+					   union chrm_wl_arg *args, size_t nargs, const char *signature) {
+  if (!(CHRM_LOG_WAYLAND & __log_mask)) return;
+  const struct chrm_wl_interface *iface = object->iface;
+  chrm_log2(CHRM_LOG_WAYLAND, "EVT (%p) %s#%lu.%s(", conn, iface->name, object->id, event_name);
 
-  c_wl_array *arr;
+  chrm_wl_array *arr;
   for (size_t i = 0; i < nargs; i++) {
     uint8_t c = signature[i];
 
@@ -166,7 +166,7 @@ void c_log_wl_event(struct c_wl_connection *conn, struct c_wl_object *object, co
         break;
 
       case 'f': 
-        _printf("%f", c_wl_fixed_to_double(args[i].f));
+        _printf("%f", chrm_wl_fixed_to_double(args[i].f));
         break;
 
       case 'o': 
@@ -203,12 +203,12 @@ void c_log_wl_event(struct c_wl_connection *conn, struct c_wl_object *object, co
 
 }
 
-void c_log_setup(struct c_log_config *cfg) {
+void chrm_log_setup(struct chrm_log_config *cfg) {
   __log_mask |= cfg->level_mask;
   __color = cfg->color;
 }
 
-int c_since_start_ms() {
+int chrm_since_start_ms() {
   if (__start == 0)
     __start = now_ms();
 

@@ -59,9 +59,9 @@ static GLuint compile_shader(const char *shader_text, GLenum type) {
     char err[err_size];
     glGetShaderInfoLog(shader, err_size, &err_size, err);
     if (type == GL_VERTEX_SHADER)
-      c_log(C_LOG_ERROR, "failed to compile vertex shader: %s", err);
+      chrm_log(CHRM_LOG_ERROR, "failed to compile vertex shader: %s", err);
     else
-      c_log(C_LOG_ERROR, "failed to compile fragment shader: %s", err);
+      chrm_log(CHRM_LOG_ERROR, "failed to compile fragment shader: %s", err);
 
     glDeleteShader(shader);
     return 0;
@@ -81,7 +81,7 @@ static int has_ext_gles(const char *ext, const char *exts) {
   char *token = strtok(exts_cpy, " ");
   while (token != NULL) {
     if (STREQ(token, ext)) {
-      c_log(C_LOG_DEBUG, "loaded GL %s extension", ext);
+      chrm_log(CHRM_LOG_DEBUG, "loaded GL %s extension", ext);
       return 1;
     }
     token = strtok(NULL, " ");
@@ -94,24 +94,24 @@ static int has_ext_gles(const char *ext, const char *exts) {
 static void gl_log(GLenum source, GLenum type, GLuint id, GLenum severity,
                    GLsizei length, const GLchar *message,
                    const void *userParam) {
-  enum c_log_level log_level;
+  enum chrm_log_level log_level;
   switch (type) {
-    case GL_DEBUG_TYPE_ERROR_KHR:               log_level = C_LOG_ERROR;  break;
-    case GL_DEBUG_TYPE_DEPRECATED_BEHAVIOR_KHR: log_level = C_LOG_INFO;   break;
-    case GL_DEBUG_TYPE_UNDEFINED_BEHAVIOR_KHR:  log_level = C_LOG_ERROR;  break;
-    case GL_DEBUG_TYPE_PORTABILITY_KHR:         log_level = C_LOG_INFO;   break;
-    case GL_DEBUG_TYPE_PERFORMANCE_KHR:         log_level = C_LOG_INFO;   break;
-    case GL_DEBUG_TYPE_OTHER_KHR:               log_level = C_LOG_INFO;   break;
-    case GL_DEBUG_TYPE_MARKER_KHR:              log_level = C_LOG_INFO;   break;
-    case GL_DEBUG_TYPE_PUSH_GROUP_KHR:          log_level = C_LOG_INFO;   break;
-    case GL_DEBUG_TYPE_POP_GROUP_KHR:           log_level = C_LOG_INFO;   break;
-    default:                                    log_level = C_LOG_INFO;   break;
+    case GL_DEBUG_TYPE_ERROR_KHR:               log_level = CHRM_LOG_ERROR;  break;
+    case GL_DEBUG_TYPE_DEPRECATED_BEHAVIOR_KHR: log_level = CHRM_LOG_INFO;   break;
+    case GL_DEBUG_TYPE_UNDEFINED_BEHAVIOR_KHR:  log_level = CHRM_LOG_ERROR;  break;
+    case GL_DEBUG_TYPE_PORTABILITY_KHR:         log_level = CHRM_LOG_INFO;   break;
+    case GL_DEBUG_TYPE_PERFORMANCE_KHR:         log_level = CHRM_LOG_INFO;   break;
+    case GL_DEBUG_TYPE_OTHER_KHR:               log_level = CHRM_LOG_INFO;   break;
+    case GL_DEBUG_TYPE_MARKER_KHR:              log_level = CHRM_LOG_INFO;   break;
+    case GL_DEBUG_TYPE_PUSH_GROUP_KHR:          log_level = CHRM_LOG_INFO;   break;
+    case GL_DEBUG_TYPE_POP_GROUP_KHR:           log_level = CHRM_LOG_INFO;   break;
+    default:                                    log_level = CHRM_LOG_INFO;   break;
 	}
 
-  c_log(log_level, "[GL] %s", message);
+  chrm_log(log_level, "[GL] %s", message);
 };
 
-static int load_gl_exts(struct c_gles *gl) {
+static int load_gl_exts(struct chrm_gles *gl) {
   const char *exts = (const char *)glGetString(GL_EXTENSIONS);
 
 #define load_gl_proc(name) gl->proc.name = (void *)eglGetProcAddress(#name);
@@ -121,14 +121,14 @@ static int load_gl_exts(struct c_gles *gl) {
     gl->ext_support.OES_EGL_image_external = 1;
 
   } else {
-    c_log(C_LOG_ERROR, "GL_OES_EGL_image_external not supported");
+    chrm_log(CHRM_LOG_ERROR, "GL_OES_EGL_image_external not supported");
     return -1;
   }
 
   // if (has_ext_gles("GL_OES_EGL_image", exts)) {
   //   load_gl_proc(glEGLImageTargetRenderbufferStorageOES);
   // } else {
-  //   c_log(C_LOG_ERROR, "GL_OES_EGL_image not supported");
+  //   chrm_log(CHRM_LOG_ERROR, "GL_OES_EGL_image not supported");
   //   return -1;
   // }
 
@@ -145,7 +145,7 @@ static int load_gl_exts(struct c_gles *gl) {
   if (has_ext_gles("GL_EXT_texture_format_BGRA8888", exts)) {
     gl->ext_support.EXT_texture_format_BGRA8888 = 1;
   } else {
-    c_log(C_LOG_WARNING, "GL_EXT_texture_format_BGRA8888 not supported");
+    chrm_log(CHRM_LOG_WARNING, "GL_EXT_texture_format_BGRA8888 not supported");
   }
 
   return 0;
@@ -176,25 +176,25 @@ static void create_verts(uint32_t width, uint32_t height, double x, double y,
 	vp->tr_y = value_transform_y(y, max_height);
 }
 
-int c_gles_texture_from_raw(struct c_gles *gl, struct c_rawbuf *buf) {
+int chrm_gles_texture_from_raw(struct chrm_gles *gl, struct chrm_rawbuf *buf) {
   if (buf->texture) {
-    c_log(C_LOG_ERROR, "provided buffer already has a texture attached");
+    chrm_log(CHRM_LOG_ERROR, "provided buffer already has a texture attached");
     return -1;
   }
 
   GLenum internal_format, format, type;
   if (drm_fmt_to_gl_fmt(buf->format, &internal_format, &format, &type,
                         gl->ext_support.EXT_texture_format_BGRA8888) == -1) {
-    c_log(C_LOG_WARNING, "unable to find corresponding GL formats for the DRM format 0x%"PRIX32);
-    c_log(C_LOG_WARNING, "using default values");
+    chrm_log(CHRM_LOG_WARNING, "unable to find corresponding GL formats for the DRM format 0x%"PRIX32);
+    chrm_log(CHRM_LOG_WARNING, "using default values");
     internal_format = GL_RGBA;
     format = GL_RGBA;
     type = GL_UNSIGNED_BYTE;
   }
 
-  struct c_gles_texture *texture = calloc(1, sizeof(*texture));
+  struct chrm_gles_texture *texture = calloc(1, sizeof(*texture));
   if (!texture) {
-    c_log_errno(C_LOG_ERROR, "failed to allocate c_gles_texture");
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to allocate chrm_gles_texture");
     return -1;
   }
 
@@ -223,19 +223,19 @@ int c_gles_texture_from_raw(struct c_gles *gl, struct c_rawbuf *buf) {
   return 0;
 }
 
-int c_gles_texture_damage(struct c_gles *gl, struct c_rawbuf *buf) {
+int chrm_gles_texture_damage(struct chrm_gles *gl, struct chrm_rawbuf *buf) {
   if (!buf->texture) {
-    c_log(C_LOG_ERROR, "can't damage texture. buffer has no texture attached");
+    chrm_log(CHRM_LOG_ERROR, "can't damage texture. buffer has no texture attached");
     return -1;
   }
 
-  struct c_gles_texture *texture = buf->texture;
+  struct chrm_gles_texture *texture = buf->texture;
 
   GLenum internal_format, format, type;
   if (drm_fmt_to_gl_fmt(buf->format, &internal_format, &format, &type,
                         gl->ext_support.EXT_texture_format_BGRA8888) == -1) {
-    c_log(C_LOG_WARNING, "unable to find corresponding GL formats for the DRM format 0x%"PRIX32);
-    c_log(C_LOG_WARNING, "using default values");
+    chrm_log(CHRM_LOG_WARNING, "unable to find corresponding GL formats for the DRM format 0x%"PRIX32);
+    chrm_log(CHRM_LOG_WARNING, "using default values");
     internal_format = GL_RGBA;
     format = GL_RGBA;
     type = GL_UNSIGNED_BYTE;
@@ -252,10 +252,10 @@ int c_gles_texture_damage(struct c_gles *gl, struct c_rawbuf *buf) {
   return 0;
 }
 
-int c_gles_texture_from_dma(struct c_gles *gl, struct c_dmabuf *buf) {
-  struct c_gles_texture *texture = calloc(1, sizeof(*texture));
+int chrm_gles_texture_from_dma(struct chrm_gles *gl, struct chrm_dmabuf *buf) {
+  struct chrm_gles_texture *texture = calloc(1, sizeof(*texture));
   if (!texture) {
-    c_log_errno(C_LOG_ERROR, "failed to allocate c_gles_texture");
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to allocate chrm_gles_texture");
     return -1;
   }
 
@@ -276,8 +276,8 @@ int c_gles_texture_from_dma(struct c_gles *gl, struct c_dmabuf *buf) {
   return 0;
 }
 
-void c_gles_add_solid(struct c_gles *gl, struct c_output *output, struct c_renderer_quad *quad) {
-  struct c_output_mode *mode = output->current_mode;
+void chrm_gles_add_solid(struct chrm_gles *gl, struct chrm_output *output, struct chrm_renderer_quad *quad) {
+  struct chrm_output_mode *mode = output->current_mode;
   GLuint gl_program = gl->solid_program;
 
   glUseProgram(gl_program);
@@ -295,10 +295,10 @@ void c_gles_add_solid(struct c_gles *gl, struct c_output *output, struct c_rende
 	glDrawArrays(GL_TRIANGLES, 0, 6);
 }
 
-void c_gles_add_texture(struct c_gles *gl, struct c_output *output,
-                      struct c_renderer_quad *quad,
-                      struct c_gles_texture *texture) {
-  struct c_output_mode *mode = output->current_mode;
+void chrm_gles_add_texture(struct chrm_gles *gl, struct chrm_output *output,
+                      struct chrm_renderer_quad *quad,
+                      struct chrm_gles_texture *texture) {
+  struct chrm_output_mode *mode = output->current_mode;
 
   GLuint gl_program;
   if (texture->target == GL_TEXTURE_2D)
@@ -328,7 +328,7 @@ void c_gles_add_texture(struct c_gles *gl, struct c_output *output,
 	glDrawArrays(GL_TRIANGLES, 0, 6);
 }
 
-int c_gles_gen_framebuffer(struct c_gles *gl, struct c_framebuffer *fb) {
+int chrm_gles_gen_framebuffer(struct chrm_gles *gl, struct chrm_framebuffer *fb) {
   int ret = 0;
   GLenum status;
   GLenum tex_target = GL_TEXTURE_2D;
@@ -344,7 +344,7 @@ int c_gles_gen_framebuffer(struct c_gles *gl, struct c_framebuffer *fb) {
 
   if ((status = glCheckFramebufferStatus(GL_FRAMEBUFFER)) != GL_FRAMEBUFFER_COMPLETE) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    c_log(C_LOG_ERROR, "framebuffer incomplete: 0x%04X", status);
+    chrm_log(CHRM_LOG_ERROR, "framebuffer incomplete: 0x%04X", status);
     ret = 1;
   }
 
@@ -354,9 +354,9 @@ int c_gles_gen_framebuffer(struct c_gles *gl, struct c_framebuffer *fb) {
   return ret;
 }
 
-int c_gles_texture_to_fbo();
-int c_gles_blit_framebuffer(struct c_gles *gl, GLuint src_fbo, GLuint dst_fbo);
-int c_gles_read_pixels(struct c_gles *gl, GLuint fbo,
+int chrm_gles_texture_to_fbo();
+int chrm_gles_blit_framebuffer(struct chrm_gles *gl, GLuint src_fbo, GLuint dst_fbo);
+int chrm_gles_read_pixels(struct chrm_gles *gl, GLuint fbo,
                        uint32_t drm_format, GLint src_x, GLint src_y,
                        GLsizei src_w, GLsizei src_h, void *data) {
 
@@ -369,8 +369,8 @@ int c_gles_read_pixels(struct c_gles *gl, GLuint fbo,
 
   // GLenum internal_format, format, type;
   // if (drm_fmt_to_gl_fmt(drm_format, &internal_format, &format, &type, 0) == -1) {
-  //   // c_log(C_LOG_WARNING, "unable to find corresponding GL formats for the DRM format 0x%"PRIX32);
-  //   // c_log(C_LOG_WARNING, "using default values");
+  //   // chrm_log(CHRM_LOG_WARNING, "unable to find corresponding GL formats for the DRM format 0x%"PRIX32);
+  //   // chrm_log(CHRM_LOG_WARNING, "using default values");
   // }
 
 
@@ -381,7 +381,7 @@ int c_gles_read_pixels(struct c_gles *gl, GLuint fbo,
   return 0;
 }
 
-void c_gles_free(struct c_gles *gl) {
+void chrm_gles_free(struct chrm_gles *gl) {
   if (gl->tex_program)
     glDeleteProgram(gl->tex_program);
 
@@ -401,15 +401,15 @@ void c_gles_free(struct c_gles *gl) {
 }
 
 
-static int create_program(struct c_gles *gl, const char *frag_shader, GLuint *prog) {
+static int create_program(struct chrm_gles *gl, const char *frag_shader, GLuint *prog) {
   GLuint vertex, fragment;
   if (!(vertex = compile_shader(shader_vert, GL_VERTEX_SHADER))) {
-    c_log(C_LOG_ERROR, "failed to compile vertex shader");
+    chrm_log(CHRM_LOG_ERROR, "failed to compile vertex shader");
     return -1;
   }
 
   if (!(fragment = compile_shader(frag_shader, GL_FRAGMENT_SHADER))) {
-    c_log(C_LOG_ERROR, "failed to compile %s shader", frag_shader);
+    chrm_log(CHRM_LOG_ERROR, "failed to compile %s shader", frag_shader);
     return -1;
   }
 
@@ -426,7 +426,7 @@ static int create_program(struct c_gles *gl, const char *frag_shader, GLuint *pr
     glGetProgramiv(*prog, GL_INFO_LOG_LENGTH, &err_size);
     char err[err_size];
     glGetProgramInfoLog(*prog, err_size, &err_size, err);
-    c_log(C_LOG_ERROR, "glLinkProgram failed: %s", err);
+    chrm_log(CHRM_LOG_ERROR, "glLinkProgram failed: %s", err);
     goto err_link;
   }
 
@@ -447,32 +447,32 @@ err_link:
   return -1;
 }
 
-struct c_gles *c_gles_init() {
-  struct c_gles *gl = calloc(1, sizeof(*gl));
+struct chrm_gles *chrm_gles_init() {
+  struct chrm_gles *gl = calloc(1, sizeof(*gl));
   if (!gl) {
-    c_log(C_LOG_ERROR, "calloc failed");
+    chrm_log(CHRM_LOG_ERROR, "calloc failed");
     return NULL;
   }
 
   if (load_gl_exts(gl) == -1)
     goto err;
 
-  c_log(C_LOG_INFO, "GL version %s", glGetString(GL_VERSION));
-  c_log(C_LOG_INFO, "GL vendor %s", glGetString(GL_VENDOR));
-  c_log(C_LOG_INFO, "GL display extensions %s", glGetString(GL_EXTENSIONS));
+  chrm_log(CHRM_LOG_INFO, "GL version %s", glGetString(GL_VERSION));
+  chrm_log(CHRM_LOG_INFO, "GL vendor %s", glGetString(GL_VENDOR));
+  chrm_log(CHRM_LOG_INFO, "GL display extensions %s", glGetString(GL_EXTENSIONS));
 
   if (create_program(gl, solid_frag, &gl->solid_program) == -1) {
-    c_log(C_LOG_ERROR, "failed to create program");
+    chrm_log(CHRM_LOG_ERROR, "failed to create program");
     goto err;
   }
 
   if (create_program(gl, texture_frag, &gl->tex_program) == -1) {
-    c_log(C_LOG_ERROR, "failed to create program");
+    chrm_log(CHRM_LOG_ERROR, "failed to create program");
     goto err;
   }
 
   if (create_program(gl, textureext_frag, &gl->tex_ext_program) == -1) {
-    c_log(C_LOG_ERROR, "failed to create program");
+    chrm_log(CHRM_LOG_ERROR, "failed to create program");
     goto err;
   }
 
@@ -497,6 +497,6 @@ struct c_gles *c_gles_init() {
   return gl;
 
 err:
-  c_gles_free(gl);
+  chrm_gles_free(gl);
   return NULL;
 }

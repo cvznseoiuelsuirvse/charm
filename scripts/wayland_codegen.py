@@ -6,15 +6,15 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 
 WL_TYPES = {
-    "int":      "c_wl_int",
-    "uint":     "c_wl_uint",
-    "fixed":    "c_wl_fixed",
-    "object":   "c_wl_object_id",
-    "new_id":   "c_wl_new_id",
-    "string":   "c_wl_string",
-    "array":    "c_wl_array",
-    "fd":       "c_wl_fd",
-    "enum":     "c_wl_enum",
+    "int":      "chrm_wl_int",
+    "uint":     "chrm_wl_uint",
+    "fixed":    "chrm_wl_fixed",
+    "object":   "chrm_wl_object_id",
+    "new_id":   "chrm_wl_new_id",
+    "string":   "chrm_wl_string",
+    "array":    "chrm_wl_array",
+    "fd":       "chrm_wl_fd",
+    "enum":     "chrm_wl_enum",
 }
 
 SIGNATURE = {
@@ -70,7 +70,7 @@ def parse_event(interface_name: str, event: ET.Element, event_n: int, file_type:
         s += f" /* {desc.text.strip()} */\n"
 
     args = [c for c in event if c.tag == "arg"]
-    s+=f"C_WL_EVENT {interface_name}_{event_name}(struct c_wl_connection *conn, c_wl_object_id {interface_name}{", " if args else ""}"
+    s+=f"CHRM_WL_EVENT {interface_name}_{event_name}(struct chrm_wl_connection *conn, chrm_wl_object_id {interface_name}{", " if args else ""}"
 
     signature = []
     arg_names = []
@@ -89,7 +89,7 @@ def parse_event(interface_name: str, event: ET.Element, event_n: int, file_type:
         arg_name = attrs["name"] if not attrs.get("interface") else attrs["interface"]
         arg_names.append(arg_name)
 
-        if arg_c_type == "c_wl_array":
+        if arg_c_type == "chrm_wl_array":
             s+=f"{arg_c_type} *{arg_name}"
 
         elif arg != args[-1]:
@@ -105,8 +105,8 @@ def parse_event(interface_name: str, event: ET.Element, event_n: int, file_type:
 
     else:
         s+=") {\n"
-        s+=f"  struct c_wl_message msg = {{{interface_name}, {event_n}, {signature if args else "{0}"}, \"{event_name}\"}};\n"
-        s+=f"  return c_wl_connection_post(conn, &msg, {len(args)}{", " + ', '.join(arg_names) if args else ""});\n"
+        s+=f"  struct chrm_wl_message msg = {{{interface_name}, {event_n}, {signature if args else "{0}"}, \"{event_name}\"}};\n"
+        s+=f"  return chrm_wl_connection_post(conn, &msg, {len(args)}{", " + ', '.join(arg_names) if args else ""});\n"
         s+="}\n"
 
     return Event(s, event_name, since, deprecated_since)
@@ -133,7 +133,7 @@ def parse_request(interface_name: str, request: ET.Element, file_type: Literal["
 
     request_name = request.get("name")
     is_destructor = request.get("type", "") == "destructor"
-    listener = f"int (*{request_name})(struct c_wl_connection *, c_wl_args, void *);"
+    listener = f"int (*{request_name})(struct chrm_wl_connection *, chrm_wl_args, void *);"
 
     desc = next((c for c in request if c.tag == "description"), None)
     if interface_name == "wl_registry" and request_name == "bind":
@@ -184,7 +184,7 @@ def parse_request(interface_name: str, request: ET.Element, file_type: Literal["
         if args:
             decl += "   */\n"
 
-    decl+=f"C_WL_REQUEST {interface_name}_{request_name}(struct c_wl_connection *conn, c_wl_args args);\n"
+    decl+=f"CHRM_WL_REQUEST {interface_name}_{request_name}(struct chrm_wl_connection *conn, chrm_wl_args args);\n"
 
     return Request(request_name, is_destructor, decl, struct, listener, since, deprecated_since)
 
@@ -195,7 +195,7 @@ def parse_requests(interface: ET.Element, requests: list[ET.Element], file_type:
     interface_version = interface.get('version', 1)
 
     if not requests and file_type == "c":
-        return f"C_WL_INTERFACE_REGISTER({interface_name}, {interface_version}, 0, -1, {{}})\n"
+        return f"CHRM_WL_INTERFACE_REGISTER({interface_name}, {interface_version}, 0, -1, {{}})\n"
     if not requests:
         return ""
 
@@ -221,14 +221,14 @@ def parse_requests(interface: ET.Element, requests: list[ET.Element], file_type:
             if request.is_destructor:
                 destr = i
 
-        s+=f"C_WL_INTERFACE_REGISTER({interface_name}, {interface_version}, {len(reqs)}, {destr}, \n"
+        s+=f"CHRM_WL_INTERFACE_REGISTER({interface_name}, {interface_version}, {len(reqs)}, {destr}, \n"
         for i, request in enumerate(reqs):
             s+=request.register_field
 
         s+=")\n"
 
         s+=f"void {interface_name}_listen(struct {interface_name} *st, void *userdata) {{\n"
-        s+=f"  c_wl_interface_add_listener(\"{interface_name}\", st, userdata);\n"
+        s+=f"  chrm_wl_interface_add_listener(\"{interface_name}\", st, userdata);\n"
         s+="}\n"
 
     return s
@@ -302,7 +302,7 @@ def parse(xml_path: str, basename: str) -> None:
     tree = ET.parse(xml_path)
     root = tree.getroot()
 
-    h_guard_name = f"CUTS_{os.path.basename(basename).replace("-", "_").upper()}_H"
+    h_guard_name = f"CHARM_{os.path.basename(basename).replace("-", "_").upper()}_H"
 
     with open(f"{basename}.h", "w") as f:
         f.write(f'/* auto-generated */\n')

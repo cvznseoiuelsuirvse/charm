@@ -39,7 +39,7 @@ static const char *op_to_string(int op) {
 int sock_send(int fd, struct diazepam_msg *msg) {
   struct diazepam_msg_header header = msg->header;
   size_t buffer_size = DIAZEPAM_HEADER_SIZE + header.body_size;
-  c_log(C_LOG_DEBUG, "-> %s", op_to_string(msg->header.op));
+  chrm_log(CHRM_LOG_DEBUG, "-> %s", op_to_string(msg->header.op));
 
   if (msg->fd > 0) {
     struct msghdr m;
@@ -88,7 +88,7 @@ int sock_recv(int fd, struct diazepam_msg *msg) {
   }
 
   assert(msg->header.body_size <= sizeof(msg->body));
-  c_log(C_LOG_DEBUG, "<- %s", op_to_string(msg->header.op));
+  chrm_log(CHRM_LOG_DEBUG, "<- %s", op_to_string(msg->header.op));
   return n;
   
 }
@@ -110,17 +110,17 @@ int sock_send_error(int fd, const char *fmt, ...) {
 
 int sock_send_recv(int fd, struct diazepam_msg *msg, struct diazepam_msg *resp) {
   if (sock_send(fd, msg) < 0) {
-    c_log_errno(C_LOG_ERROR, "failed to send %s message", op_to_string(msg->header.op));
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to send %s message", op_to_string(msg->header.op));
     return -1;
   }
 
   if (sock_recv(fd, resp) < 0) {
-    c_log_errno(C_LOG_ERROR, "failed to receive message");
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to receive message");
     return -1;
   }
 
   if (resp->header.op == DIAZEPAM_MSG_ERROR) {
-    c_log(C_LOG_ERROR, "%s error: %s", op_to_string(msg->header.op), resp->body);
+    chrm_log(CHRM_LOG_ERROR, "%s error: %s", op_to_string(msg->header.op), resp->body);
     return -1;
   }
 

@@ -1,5 +1,5 @@
-#ifndef CUTS_BACKEND_SEAT_VT_H
-#define CUTS_BACKEND_SEAT_VT_H
+#ifndef CHARM_BACKEND_SEAT_VT_H
+#define CHARM_BACKEND_SEAT_VT_H
 
 int vt_open(int vt);
 int vt_disable(int fd);

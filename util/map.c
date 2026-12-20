@@ -5,18 +5,18 @@
 #include "map.h"
 #include "log.h"
 
-c_map *c_map_new(size_t size) {
-  c_map *m = calloc(1, sizeof(*m));
+chrm_map *chrm_map_new(size_t size) {
+  chrm_map *m = calloc(1, sizeof(*m));
 
   if (m == NULL) {
-    c_log_errno(C_LOG_ERROR, "calloc failed");
+    chrm_log_errno(CHRM_LOG_ERROR, "calloc failed");
     return NULL;
   }
 
   m->size = size;
   m->pairs = calloc(size, sizeof(void *));
   if (m->pairs == NULL) {
-    c_log_errno(C_LOG_ERROR, "calloc failed");
+    chrm_log_errno(CHRM_LOG_ERROR, "calloc failed");
     free(m);
     return NULL;
   }
@@ -24,12 +24,12 @@ c_map *c_map_new(size_t size) {
   return m;
 }
 
-void c_map_destroy(c_map *m) {
+void chrm_map_destroy(chrm_map *m) {
   if (m) {
     for (size_t i = 0; i < m->size; i++) {
-      struct c_map_pair *pair = m->pairs[i];
+      struct chrm_map_pair *pair = m->pairs[i];
       while (pair) {
-        struct c_map_pair *next = pair->next;
+        struct chrm_map_pair *next = pair->next;
         if (pair->copied)
           free(pair->value);
 
@@ -43,11 +43,11 @@ void c_map_destroy(c_map *m) {
   free(m);
 }
 
-int set_value(struct c_map_pair *pair, void *value, size_t value_size) {
+int set_value(struct chrm_map_pair *pair, void *value, size_t value_size) {
   if (value_size > 0) {
     pair->value = calloc(1, value_size);
     if (!pair) {
-      c_log_errno(C_LOG_ERROR, "calloc failed");
+      chrm_log_errno(CHRM_LOG_ERROR, "calloc failed");
       return -1;
     }
     memcpy(pair->value, value, value_size);
@@ -59,10 +59,10 @@ int set_value(struct c_map_pair *pair, void *value, size_t value_size) {
   return 0;
 }
 
-void *c_map_set(c_map *m, uint64_t key, void *value, size_t value_size) {
+void *chrm_map_set(chrm_map *m, uint64_t key, void *value, size_t value_size) {
   size_t n = key % m->size;
 
-  struct c_map_pair *current_pair = m->pairs[n];
+  struct chrm_map_pair *current_pair = m->pairs[n];
 
   if (current_pair && !current_pair->value) {
     current_pair->key = key;
@@ -72,7 +72,7 @@ void *c_map_set(c_map *m, uint64_t key, void *value, size_t value_size) {
     return current_pair->value;
   }
 
-  struct c_map_pair *new_pair = calloc(1, sizeof(struct c_map_pair));
+  struct chrm_map_pair *new_pair = calloc(1, sizeof(struct chrm_map_pair));
   new_pair->key = key;
   new_pair->next = current_pair;
 
@@ -88,9 +88,9 @@ void *c_map_set(c_map *m, uint64_t key, void *value, size_t value_size) {
   return new_pair->value;
 };
 
-void c_map_remove(c_map *m, uint64_t key) {
+void chrm_map_remove(chrm_map *m, uint64_t key) {
   size_t n = key % m->size;
-  struct c_map_pair *pair = m->pairs[n];
+  struct chrm_map_pair *pair = m->pairs[n];
 
   for (; pair && pair->key != key; pair = pair->next);
 
@@ -115,9 +115,9 @@ void c_map_remove(c_map *m, uint64_t key) {
   }
 }
 
-void *c_map_get(c_map *m, uint64_t key) {
+void *chrm_map_get(chrm_map *m, uint64_t key) {
   size_t n = key % m->size;
-  struct c_map_pair *pair = m->pairs[n];
+  struct chrm_map_pair *pair = m->pairs[n];
 
   for (; pair && pair->key != key; pair = pair->next);
 

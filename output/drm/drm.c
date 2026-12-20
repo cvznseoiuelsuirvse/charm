@@ -15,8 +15,8 @@
 #include "util/log.h"
 #include "util/helpers.h"
 
-static void get_output_make_model(int drm_fd, struct c_output *output) {
-  struct c_output_drm_object *obj = &output->connector;
+static void get_output_make_model(int drm_fd, struct chrm_output *output) {
+  struct chrm_output_drm_object *obj = &output->connector;
 
   uint32_t blob_id;
   drmModePropertyRes *prop_res = NULL;
@@ -30,7 +30,7 @@ static void get_output_make_model(int drm_fd, struct c_output *output) {
   }
 
   if (!prop_res) {
-    c_log(C_LOG_INFO, "no EDID found in output %s", output->name);
+    chrm_log(CHRM_LOG_INFO, "no EDID found in output %s", output->name);
     return;
   }
 
@@ -62,7 +62,7 @@ static void get_output_make_model(int drm_fd, struct c_output *output) {
         }
       }
     } else {
-      c_log(C_LOG_INFO, "EDID blob is empty");
+      chrm_log(CHRM_LOG_INFO, "EDID blob is empty");
     }
 
     drmModeFreePropertyBlob(blob);
@@ -70,7 +70,7 @@ static void get_output_make_model(int drm_fd, struct c_output *output) {
 }
 
 static int set_object_property_value(drmModeAtomicReq *req,
-                              struct c_output_drm_object *obj, const char *name,
+                              struct chrm_output_drm_object *obj, const char *name,
                               uint64_t value) {
   uint32_t prop_id = 0;
 
@@ -84,14 +84,14 @@ static int set_object_property_value(drmModeAtomicReq *req,
   return drmModeAtomicAddProperty(req, obj->id, prop_id, value);
 }
 
-static c_list *get_modes(int fd, drmModeConnectorPtr connector) {
-  c_list *modes = c_list_new();
+static chrm_list *get_modes(int fd, drmModeConnectorPtr connector) {
+  chrm_list *modes = chrm_list_new();
 
   for (int i = 0; i < connector->count_modes; i++) {
     drmModeModeInfo mode = connector->modes[i];
     double refresh_rate = drm_refresh_rate(&mode);
 
-    struct c_output_mode c_mode = {0};
+    struct chrm_output_mode c_mode = {0};
     c_mode.width = mode.hdisplay; 
     c_mode.height = mode.vdisplay; 
     c_mode.preferred = mode.type & DRM_MODE_TYPE_PREFERRED;
@@ -99,22 +99,22 @@ static c_list *get_modes(int fd, drmModeConnectorPtr connector) {
     c_mode.drm.info = mode;
 
     if (drmModeCreatePropertyBlob(fd, &mode, sizeof(mode), &c_mode.drm.blob_id)) {
-      c_log_errno(C_LOG_ERROR, "failed to create mode propery blob");
+      chrm_log_errno(CHRM_LOG_ERROR, "failed to create mode propery blob");
       goto error;
     }
 
-    c_log(C_LOG_DEBUG, "  mode: %dx%d@%f %s", c_mode.width, c_mode.height,
+    chrm_log(CHRM_LOG_DEBUG, "  mode: %dx%d@%f %s", c_mode.width, c_mode.height,
           c_mode.refresh_rate, c_mode.preferred ? "(preferred)" : "");
-    c_list_push(modes, &c_mode, sizeof(c_mode));
+    chrm_list_push(modes, &c_mode, sizeof(c_mode));
   }
 
   return modes;
 
-  struct c_output_mode *mode;
+  struct chrm_output_mode *mode;
 error:
-  c_list_for_each(modes, mode)
+  chrm_list_for_each(modes, mode)
     drmModeDestroyPropertyBlob(fd, mode->drm.blob_id);
-  c_list_destroy(modes);
+  chrm_list_destroy(modes);
   return NULL;
 }
 
@@ -131,7 +131,7 @@ static int64_t get_property_value(int fd, drmModeObjectPropertiesPtr props, cons
 	return value;
 }
 
-static void free_properties(struct c_output_drm_object *obj) {
+static void free_properties(struct chrm_output_drm_object *obj) {
 	for (size_t i = 0; i < obj->props->count_props; i++)
 		drmModeFreeProperty(obj->props_info[i]);
 	free(obj->props_info);
@@ -139,7 +139,7 @@ static void free_properties(struct c_output_drm_object *obj) {
 }
 
 
-static void get_object_properties(int fd, struct c_output_drm_object *obj, uint32_t type) {
+static void get_object_properties(int fd, struct chrm_output_drm_object *obj, uint32_t type) {
 	obj->props = drmModeObjectGetProperties(fd, obj->id, type);
 	obj->props_info = calloc(obj->props->count_props, sizeof(obj->props_info));
 
@@ -149,7 +149,7 @@ static void get_object_properties(int fd, struct c_output_drm_object *obj, uint3
 
 static int get_crtc(int fd, drmModeResPtr res, drmModeConnectorPtr conn,
                          uint32_t *taken_crtcs,
-                         struct c_output_drm_object *obj) {
+                         struct chrm_output_drm_object *obj) {
   int ret = -1;
   for (int enc_n = 0; enc_n < conn->count_encoders; enc_n++) {
     drmModeEncoderPtr encoder = drmModeGetEncoder(fd, res->encoders[enc_n]);
@@ -180,7 +180,7 @@ get_props:
   return ret;
 }
 
-static int get_plane(int fd, uint32_t crtc, struct c_output_drm_object *obj) {
+static int get_plane(int fd, uint32_t crtc, struct chrm_output_drm_object *obj) {
   int ret = -1;
   drmModePlaneResPtr plane_res = drmModeGetPlaneResources(fd);
 
@@ -214,25 +214,25 @@ get_props:
 
 }
 
-static int get_output_drm_objects(int drm_fd, struct c_output *output,
+static int get_output_drm_objects(int drm_fd, struct chrm_output *output,
                               drmModeConnectorPtr connector,
                               drmModeResPtr resource, uint32_t *taken_crtcs) {
 
   output->connector.id = connector->connector_id;
   get_object_properties(drm_fd, &output->connector, DRM_MODE_OBJECT_CONNECTOR);
   if (!output->connector.props) {
-    c_log(C_LOG_ERROR, "failed to get connector props");
+    chrm_log(CHRM_LOG_ERROR, "failed to get connector props");
     goto error_connector;
   }
 
   int crtc_idx;
   if ((crtc_idx = get_crtc(drm_fd, resource, connector, taken_crtcs, &output->crtc)) == -1) {
-    c_log(C_LOG_ERROR, "failed to get CRTC");
+    chrm_log(CHRM_LOG_ERROR, "failed to get CRTC");
     goto error_crtc;
   }
 
   if (get_plane(drm_fd, crtc_idx, &output->plane) == -1) {
-    c_log(C_LOG_ERROR, "failed to get primary plane");
+    chrm_log(CHRM_LOG_ERROR, "failed to get primary plane");
     goto error_plane;
   }
 
@@ -246,7 +246,7 @@ error_connector:
   return -1;
 }
 
-void c_drm_free_output(int drm_fd, struct c_output* output) {
+void chrm_drm_free_output(int drm_fd, struct chrm_output* output) {
   drmModeSetCrtc(drm_fd, output->orig_crtc->crtc_id, output->orig_crtc->buffer_id,
                  0, 0, &output->connector.id, 1, &output->orig_crtc->mode);
   drmModeFreeCrtc(output->orig_crtc);
@@ -265,20 +265,20 @@ void c_drm_free_output(int drm_fd, struct c_output* output) {
   }
 
   if (output->timeline) {
-    c_drm_sync_object_free(output->timeline);
+    chrm_drm_sync_object_free(output->timeline);
   }
 
-  c_list_destroy(output->modes);
+  chrm_list_destroy(output->modes);
 }
 
-c_list *c_drm_get_outputs(int drm_fd) {
+chrm_list *chrm_drm_get_outputs(int drm_fd) {
   drmModeResPtr resources = drmModeGetResources(drm_fd);
   if (!resources) {
-    c_log_errno(C_LOG_ERROR, "failed to get DRM resources");
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to get DRM resources");
     return NULL;
   }
 
-  c_list *outputs = c_list_new();
+  chrm_list *outputs = chrm_list_new();
 
   drmModeConnectorPtr connector;
   uint32_t taken_crtcs = 0;
@@ -288,7 +288,7 @@ c_list *c_drm_get_outputs(int drm_fd) {
     if (!connector) continue;
     if (connector->connection != DRM_MODE_CONNECTED) goto iter_end;
 
-    struct c_output output = {0};
+    struct chrm_output output = {0};
 
     if (get_output_drm_objects(drm_fd, &output, connector, resources, &taken_crtcs)) goto iter_end_error;
 
@@ -304,12 +304,12 @@ c_list *c_drm_get_outputs(int drm_fd) {
              drm_connector_str(connector->connector_type),
              connector->connector_type_id);
 
-    c_log(C_LOG_DEBUG, "output found: %s %dmm x %dmm %s", output.name,
+    chrm_log(CHRM_LOG_DEBUG, "output found: %s %dmm x %dmm %s", output.name,
           output.mm_width, output.mm_height, output.manufacturer_name);
 
     output.modes = get_modes(drm_fd, connector);
 
-    c_list_push(outputs, &output, sizeof(output));
+    chrm_list_push(outputs, &output, sizeof(output));
 
 iter_end:
     drmModeFreeConnector(connector);
@@ -317,7 +317,7 @@ iter_end:
 
 iter_end_error:
     drmModeFreeConnector(connector);
-    c_list_destroy(outputs);
+    chrm_list_destroy(outputs);
     outputs = NULL;
     goto out;
   }
@@ -325,22 +325,22 @@ iter_end_error:
 out:
   drmModeFreeResources(resources);
   if (!taken_crtcs && outputs)
-    c_list_destroy(outputs);
+    chrm_list_destroy(outputs);
   return outputs;
 }
 
-int c_drm_atomic_commit(int drm_fd, struct c_output *output,
-                        struct c_output_mode *mode, int flags, void *userdata,
+int chrm_drm_atomic_commit(int drm_fd, struct chrm_output *output,
+                        struct chrm_output_mode *mode, int flags, void *userdata,
                         int in_fence_fd) {
   int ret = -1;
 
   drmModeAtomicReqPtr req = drmModeAtomicAlloc();
-  struct c_output_drm_object *plane = &output->plane;
+  struct chrm_output_drm_object *plane = &output->plane;
 
   if (set_object_property_value(req, &output->connector, "CRTC_ID", output->crtc.id) < 0)         goto set_prop_error;
 	if (set_object_property_value(req, &output->crtc, "MODE_ID", mode->drm.blob_id) < 0)            goto set_prop_error;
 	if (set_object_property_value(req, &output->crtc, "ACTIVE", 1) < 0)                             goto set_prop_error;
-	if (set_object_property_value(req, plane, "FB_ID", c_output_backbuffer(output)->drm_fb_id) < 0) goto set_prop_error;
+	if (set_object_property_value(req, plane, "FB_ID", chrm_output_backbuffer(output)->drm_fb_id) < 0) goto set_prop_error;
 	if (set_object_property_value(req, plane, "CRTC_ID", output->crtc.id) < 0)                      goto set_prop_error;
 	if (set_object_property_value(req, plane, "SRC_X", 0) < 0)                                      goto set_prop_error;
 	if (set_object_property_value(req, plane, "SRC_Y", 0) < 0)                                      goto set_prop_error;
@@ -355,14 +355,14 @@ int c_drm_atomic_commit(int drm_fd, struct c_output *output,
   ret = 0;
 
   if (!req) {
-    c_log_errno(C_LOG_ERROR, "failed to prepare atomic request");
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to prepare atomic request");
     ret = -1;
     goto out;
   }
 
   ret = drmModeAtomicCommit(drm_fd, req, flags, userdata);
   if (ret) {
-    c_log_errno(C_LOG_ERROR, "drmModeAtomicCommit failed");
+    chrm_log_errno(CHRM_LOG_ERROR, "drmModeAtomicCommit failed");
     ret = -1;
     goto out;
   }
@@ -372,7 +372,7 @@ out:
   return ret;
 
 set_prop_error:
-  c_log_errno(C_LOG_ERROR, "failed to set property");
+  chrm_log_errno(CHRM_LOG_ERROR, "failed to set property");
   drmModeAtomicFree(req);
   return -1;
 }

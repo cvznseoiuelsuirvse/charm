@@ -21,7 +21,7 @@
 #define EGL_DMA_BUF_PLANEX_MODIFIER_LO_EXT(n) EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT + (n) * 2
 #define EGL_DMA_BUF_PLANEX_MODIFIER_HI_EXT(n) EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT + (n) * 2 + 1
 
-#define egl_error(func) c_log(C_LOG_ERROR, func " failed: %s", egl_error_string(eglGetError()))
+#define egl_error(func) chrm_log(CHRM_LOG_ERROR, func " failed: %s", egl_error_string(eglGetError()))
 #define egl_case_str( value ) case value: return #value
 
 const char* egl_error_string(EGLint error) {
@@ -55,7 +55,7 @@ static int has_ext_egl(const char *ext, const char *exts) {
   char *token = strtok(exts_cpy, " ");
   while (token != NULL) {
     if (STREQ(token, ext)) { 
-      c_log(C_LOG_DEBUG, "loaded EGL %s extension", ext);
+      chrm_log(CHRM_LOG_DEBUG, "loaded EGL %s extension", ext);
       return 1;
     }
     token = strtok(NULL, " ");
@@ -65,13 +65,13 @@ static int has_ext_egl(const char *ext, const char *exts) {
 
 }
 
-static int load_egl_exts(struct c_egl *egl) {
+static int load_egl_exts(struct chrm_egl *egl) {
 #define load_egl_proc(name) egl->proc.name = (void *)eglGetProcAddress(#name);
 
   const char *exts_display = eglQueryString(egl->display, EGL_EXTENSIONS);
 
   if (!has_ext_egl("EGL_KHR_surfaceless_context", exts_display)) {
-    c_log(C_LOG_ERROR, "EGL_KHR_surfaceless_context not supported");
+    chrm_log(CHRM_LOG_ERROR, "EGL_KHR_surfaceless_context not supported");
     return -1;
   }
 
@@ -87,7 +87,7 @@ static int load_egl_exts(struct c_egl *egl) {
 
   if (egl->ext_support.EXT_image_dma_buf_import &&
       !has_ext_egl("EGL_KHR_image_base", exts_display)) {
-    c_log(C_LOG_ERROR, "EGL_KHR_image_base not supported (required for import DMA buffers)");
+    chrm_log(CHRM_LOG_ERROR, "EGL_KHR_image_base not supported (required for import DMA buffers)");
     return -1;
   }
 
@@ -107,7 +107,7 @@ static int load_egl_exts(struct c_egl *egl) {
 
 }
 
-static int c_egl_get_modifiers(struct c_egl *egl, EGLint format, 
+static int chrm_egl_get_modifiers(struct chrm_egl *egl, EGLint format, 
                                  EGLuint64KHR **modifiers, EGLBoolean **external_only) {
   EGLint num_modifiers;
   if (egl->proc.eglQueryDmaBufModifiersEXT(egl->display, format, 0, NULL, NULL, &num_modifiers) != EGL_TRUE) {
@@ -117,12 +117,12 @@ static int c_egl_get_modifiers(struct c_egl *egl, EGLint format,
 
   *modifiers = calloc(num_modifiers, sizeof(**modifiers));
   if (!modifiers) {
-    c_log(C_LOG_ERROR, "calloc modifiers failed");
+    chrm_log(CHRM_LOG_ERROR, "calloc modifiers failed");
     goto error;
   }
   *external_only = calloc(num_modifiers, sizeof(**external_only));
   if (!external_only) {
-    c_log(C_LOG_ERROR, "calloc external_only failed");
+    chrm_log(CHRM_LOG_ERROR, "calloc external_only failed");
     goto error;
   }
 
@@ -141,7 +141,7 @@ error:
 
 }
 
-static int c_egl_get_formats(struct c_egl *egl, EGLint **formats) {
+static int chrm_egl_get_formats(struct chrm_egl *egl, EGLint **formats) {
   EGLint num_formats;
   if (egl->proc.eglQueryDmaBufFormatsEXT(egl->display, 0, NULL, &num_formats) != EGL_TRUE) {
     egl_error("eglQueryDmaBufFormatsEXT(NULL)");
@@ -150,7 +150,7 @@ static int c_egl_get_formats(struct c_egl *egl, EGLint **formats) {
 
   *formats = calloc(num_formats, sizeof(**formats));
   if (!formats) {
-    c_log(C_LOG_ERROR, "calloc failed");
+    chrm_log(CHRM_LOG_ERROR, "calloc failed");
     return -1;
   }
 
@@ -164,9 +164,9 @@ static int c_egl_get_formats(struct c_egl *egl, EGLint **formats) {
 }
 
 
-struct c_format *c_egl_query_formats(struct c_egl *egl, size_t *n_entries) {
+struct chrm_format *chrm_egl_query_formats(struct chrm_egl *egl, size_t *n_entries) {
   EGLint *formats = NULL;
-  EGLint num_formats = c_egl_get_formats(egl, &formats);
+  EGLint num_formats = chrm_egl_get_formats(egl, &formats);
   if (num_formats == -1) return NULL;
 
 
@@ -175,7 +175,7 @@ struct c_format *c_egl_query_formats(struct c_egl *egl, size_t *n_entries) {
     EGLuint64KHR *modifiers = NULL;
     EGLBoolean *external_only = NULL;
 
-    EGLint num_modifiers = c_egl_get_modifiers(egl, format, &modifiers, &external_only);
+    EGLint num_modifiers = chrm_egl_get_modifiers(egl, format, &modifiers, &external_only);
     if (num_modifiers < 0) continue;
 
     if (num_modifiers == 0)
@@ -187,9 +187,9 @@ struct c_format *c_egl_query_formats(struct c_egl *egl, size_t *n_entries) {
     free(external_only);
   }
 
-  struct c_format *table = calloc(*n_entries, sizeof(*table));
+  struct chrm_format *table = calloc(*n_entries, sizeof(*table));
   if (!table) {
-    c_log(C_LOG_ERROR, "calloc failed");
+    chrm_log(CHRM_LOG_ERROR, "calloc failed");
     free(formats);
     return NULL;
   }
@@ -202,7 +202,7 @@ struct c_format *c_egl_query_formats(struct c_egl *egl, size_t *n_entries) {
     EGLBoolean *external_only = NULL;
 
 
-    EGLint num_modifiers = c_egl_get_modifiers(egl, format, &modifiers, &external_only);
+    EGLint num_modifiers = chrm_egl_get_modifiers(egl, format, &modifiers, &external_only);
 
     int no_modifiers_found = 0;
     if (num_modifiers == 0) {
@@ -213,11 +213,11 @@ struct c_format *c_egl_query_formats(struct c_egl *egl, size_t *n_entries) {
     if (num_modifiers < 0)  continue;
 
     char *format_name = drmGetFormatName(format);
-    c_log(C_LOG_DEBUG, "format=0x%"PRIX32" %4s", format, format_name, num_modifiers);
+    chrm_log(CHRM_LOG_DEBUG, "format=0x%"PRIX32" %4s", format, format_name, num_modifiers);
     free(format_name);
 
     for (int m = 0; m < num_modifiers; m++) {
-      struct c_format *entry = &table[i++];
+      struct chrm_format *entry = &table[i++];
       EGLuint64KHR modifier;
       if (no_modifiers_found)
         modifier = DRM_FORMAT_MOD_LINEAR;
@@ -236,9 +236,9 @@ struct c_format *c_egl_query_formats(struct c_egl *egl, size_t *n_entries) {
      
       char *modifier_name = drmGetFormatModifierName(modifier);
       if (!no_modifiers_found && external_only[m])
-        c_log(C_LOG_DEBUG, "   modifier=0x%"PRIX64" %s", modifier, modifier_name);
+        chrm_log(CHRM_LOG_DEBUG, "   modifier=0x%"PRIX64" %s", modifier, modifier_name);
       else
-        c_log(C_LOG_DEBUG, "   modifier=0x%"PRIX64" %s (render)", modifier, modifier_name);
+        chrm_log(CHRM_LOG_DEBUG, "   modifier=0x%"PRIX64" %s (render)", modifier, modifier_name);
       free(modifier_name);
     }
 
@@ -250,7 +250,7 @@ struct c_format *c_egl_query_formats(struct c_egl *egl, size_t *n_entries) {
   return table;
 }
 
-EGLImageKHR c_egl_create_image_from_dmabuf(struct c_egl *egl, struct c_dmabuf *dmabuf) {
+EGLImageKHR chrm_egl_create_image_from_dmabuf(struct chrm_egl *egl, struct chrm_dmabuf *dmabuf) {
   uint64_t modifier = dmabuf->modifier;
   uint32_t width = dmabuf->width;
   uint32_t height = dmabuf->height;
@@ -288,7 +288,7 @@ EGLImageKHR c_egl_create_image_from_dmabuf(struct c_egl *egl, struct c_dmabuf *d
   return image;
 }
 
-EGLSyncKHR c_egl_create_sync(struct c_egl *egl) {
+EGLSyncKHR chrm_egl_create_sync(struct chrm_egl *egl) {
   EGLSyncKHR sync = egl->proc.eglCreateSyncKHR(egl->display, EGL_SYNC_NATIVE_FENCE_ANDROID, NULL);
   if (sync == EGL_NO_SYNC_KHR) {
     egl_error("eglCreateSyncKHR");
@@ -298,12 +298,12 @@ EGLSyncKHR c_egl_create_sync(struct c_egl *egl) {
   return sync;
 }
 
-void c_egl_destroy_sync(struct c_egl *egl, EGLSyncKHR sync) {
+void chrm_egl_destroy_sync(struct chrm_egl *egl, EGLSyncKHR sync) {
   if (egl->proc.eglDestroySyncKHR(egl->display, sync) != EGL_TRUE)
     egl_error("eglDestroySyncKHR");
 }
 
-EGLint c_egl_dup_fence_fd(struct c_egl *egl, EGLSyncKHR sync) {
+EGLint chrm_egl_dup_fence_fd(struct chrm_egl *egl, EGLSyncKHR sync) {
   EGLint fence_fd = egl->proc.eglDupNativeFenceFDANDROID(egl->display, sync);
   if (fence_fd == EGL_NO_NATIVE_FENCE_FD_ANDROID) {
     egl_error("eglDupNativeFenceFDANDROID");
@@ -312,7 +312,7 @@ EGLint c_egl_dup_fence_fd(struct c_egl *egl, EGLSyncKHR sync) {
   return fence_fd;
 }
 
-void c_egl_free(struct c_egl *egl) {
+void chrm_egl_free(struct chrm_egl *egl) {
   if (egl->display) {
     eglMakeCurrent(egl->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     if (egl->context) eglDestroyContext(egl->display, egl->context);
@@ -323,10 +323,10 @@ void c_egl_free(struct c_egl *egl) {
 }
 
 
-struct c_egl *c_egl_init(struct gbm_device *device) {
-  struct c_egl *egl = calloc(1, sizeof(struct c_egl));
+struct chrm_egl *chrm_egl_init(struct gbm_device *device) {
+  struct chrm_egl *egl = calloc(1, sizeof(struct chrm_egl));
   if (!egl) {
-    c_log(C_LOG_ERROR, "calloc failed");
+    chrm_log(CHRM_LOG_ERROR, "calloc failed");
     return NULL;
   }
 
@@ -339,7 +339,7 @@ struct c_egl *c_egl_init(struct gbm_device *device) {
   if (egl->proc.eglGetPlatformDisplayEXT) {
     display = egl->proc.eglGetPlatformDisplayEXT(EGL_PLATFORM_GBM_KHR, device, NULL);
   } else {
-    c_log(C_LOG_ERROR, "EGL_EXT_platform_device not supported");
+    chrm_log(CHRM_LOG_ERROR, "EGL_EXT_platform_device not supported");
     free(egl);
     return NULL;
   }
@@ -354,17 +354,17 @@ struct c_egl *c_egl_init(struct gbm_device *device) {
   }
 
   if (!eglBindAPI(EGL_OPENGL_ES_API)) {
-    c_log(C_LOG_ERROR, "failed to to bind api EGL_OPENGL_ES_API");
-    c_egl_free(egl);
+    chrm_log(CHRM_LOG_ERROR, "failed to to bind api EGL_OPENGL_ES_API");
+    chrm_egl_free(egl);
     return NULL;
   }
 
-  c_log(C_LOG_INFO, "EGL version %s", eglQueryString(display, EGL_VERSION));
-  c_log(C_LOG_INFO, "EGL vendor %s", eglQueryString(display, EGL_VENDOR));
-  c_log(C_LOG_INFO, "EGL display extensions %s", eglQueryString(display, EGL_EXTENSIONS));
+  chrm_log(CHRM_LOG_INFO, "EGL version %s", eglQueryString(display, EGL_VERSION));
+  chrm_log(CHRM_LOG_INFO, "EGL vendor %s", eglQueryString(display, EGL_VENDOR));
+  chrm_log(CHRM_LOG_INFO, "EGL display extensions %s", eglQueryString(display, EGL_EXTENSIONS));
 
   if (load_egl_exts(egl) == -1) {
-    c_egl_free(egl);
+    chrm_egl_free(egl);
     return NULL;
   }
 
@@ -378,7 +378,7 @@ struct c_egl *c_egl_init(struct gbm_device *device) {
   EGLint n_configs;
   if (!eglGetConfigs(display, NULL, 0, &n_configs)) {
     egl_error("eglGetConfigs");
-    c_egl_free(egl);
+    chrm_egl_free(egl);
     return NULL;
   }
 
@@ -401,7 +401,7 @@ struct c_egl *c_egl_init(struct gbm_device *device) {
   }
 
   if (!selected_config) {
-    c_log(C_LOG_ERROR, "no config selected");
+    chrm_log(CHRM_LOG_ERROR, "no config selected");
     goto err;
   }
 
@@ -424,6 +424,6 @@ struct c_egl *c_egl_init(struct gbm_device *device) {
   return egl;
 
 err:
-  c_egl_free(egl);
+  chrm_egl_free(egl);
   return NULL;
 }

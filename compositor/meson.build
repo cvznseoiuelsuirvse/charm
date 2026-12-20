@@ -3,7 +3,7 @@ compositor_sources = files(
   'window.c',
   'matrix.c',
   'util.c',
-  'surface.c',
+  'seat.c',
 )
      
 compositor_dep = declare_dependency(

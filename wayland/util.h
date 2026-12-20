@@ -1,5 +1,5 @@
-#ifndef CUTS_WAYLAND_UTIL_H
-#define CUTS_WAYLAND_UTIL_H
+#ifndef CHARM_WAYLAND_UTIL_H
+#define CHARM_WAYLAND_UTIL_H
 
 #include <stdint.h>
 #include <stdio.h>
