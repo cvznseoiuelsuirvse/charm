@@ -10,7 +10,7 @@
   struct chrm_wl_object *obj;                                                     \
   struct chrm_callback *cb;
 
-#define BUFFER_SIZE 2048
+#define BUFFER_SIZE (1024 * 16)
 #define HEADER_SIZE 8
 #define STRING_SIZE (BUFFER_SIZE - HEADER_SIZE - 4) // 4 (string prefix)
 

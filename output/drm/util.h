@@ -6,6 +6,12 @@
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
 
+#define drm_call(func, err_label, ...)                                         \
+  if (func(__VA_ARGS__)) {                                                     \
+    chrm_log_errno(CHRM_LOG_ERROR, #func " failed");                                 \
+    goto err_label;                                                            \
+  }
+
 int drm_format_num_planes(uint32_t format);
 double drm_refresh_rate(drmModeModeInfo *mode);
 const char *drm_connector_str(uint32_t connector_type);

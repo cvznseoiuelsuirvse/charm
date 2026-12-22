@@ -262,16 +262,61 @@ static int on_create(struct chrm_wl_connection *conn, chrm_wl_args args, void *u
 
 int chrm_renderer_draw(struct chrm_renderer *renderer, struct chrm_output *output,
                     struct chrm_renderer_quad *quad) {
+  struct chrm_gles_texture *texture;
+
   if (quad->type == CHRM_RENDERER_BUFFER) {
-    struct chrm_gles_texture *texture = ensure_imported(renderer, quad->buffer, quad->buffer_type);
+    if (quad->buffer_type == CHRM_BUFFER_DMA && ((struct chrm_dmabuf *)quad->buffer)->acquire_tl) {
+      struct chrm_dmabuf *buf = quad->buffer;
+      int fence_fd = chrm_drm_export_sync_file(buf->acquire_tl, buf->acquire_point);
+
+      if (fence_fd == -1) {
+        chrm_log(CHRM_LOG_ERROR, "failed to export fence fd from acquire timeline");
+        goto sync_error;
+      }
+
+      const EGLint attrib_list[3] = {EGL_SYNC_NATIVE_FENCE_FD_ANDROID, fence_fd, EGL_NONE};
+      EGLSyncKHR sync = chrm_egl_create_sync(renderer->egl, attrib_list);
+      if (!sync) {
+        chrm_log(CHRM_LOG_ERROR, "failed to create EGLSyncKHR");
+        goto sync_error_create_sync;
+      }
+
+      if (!chrm_egl_wait_sync(renderer->egl, sync)) {
+        chrm_log(CHRM_LOG_ERROR, "failed to wait EGLSyncKHR");
+        goto sync_error_wait_sync;
+      }
+
+      chrm_egl_destroy_sync(renderer->egl, sync);
+      close(fence_fd);
+      goto draw_texture;
+
+    sync_error_wait_sync:
+      chrm_egl_destroy_sync(renderer->egl, sync);
+
+    sync_error_create_sync:
+      close(fence_fd);
+
+    sync_error:
+      return -1;
+    }
+
+  draw_texture:
+    texture = ensure_imported(renderer, quad->buffer, quad->buffer_type);
+
     if (!texture) {
       chrm_log(CHRM_LOG_ERROR, "failed to import %s buffer", quad->buffer_type == CHRM_BUFFER_DMA ? "DMA" : "SHM");
       return -1;
     }
+
     chrm_gles_add_texture(renderer->gl, output, quad, texture);
+
+    if (quad->buffer_type == CHRM_BUFFER_DMA)
+      ((struct chrm_dmabuf *)quad->buffer)->sampled_pt = output->timeline_point;
+
   } else {
     chrm_gles_add_solid(renderer->gl, output, quad);
   }
+
   return 0;
 }
 
@@ -283,35 +328,55 @@ void chrm_renderer_begin(struct chrm_renderer *renderer, struct chrm_output *out
 }
 
 int chrm_renderer_commit(struct chrm_renderer *render, struct chrm_output *output) {
+  int ret = 0;
+
   if (render->egl->ext_support.KHR_fence_sync) {
-    EGLSyncKHR sync = chrm_egl_create_sync(render->egl);
+    EGLSyncKHR sync = chrm_egl_create_sync(render->egl, NULL);
     if (!sync) {
       chrm_log(CHRM_LOG_ERROR, "failed to create EGLSyncKHR");
-      return -1;
+      goto fence_error;
     }
+
+    glFlush();
 
     EGLint fence_fd = chrm_egl_dup_fence_fd(render->egl, sync);
     if (fence_fd == -1) {
       chrm_log(CHRM_LOG_ERROR, "failed to dup fence fd");
-      return -1;
+      goto fence_error_dup;
     }
+
+    if (chrm_drm_import_sync_file(output->timeline, output->timeline_point, fence_fd)) {
+      chrm_log(CHRM_LOG_ERROR, "failed to import sync file into timeline");
+      goto fence_error_import;
+    }
+
+    chrm_egl_destroy_sync(render->egl, sync);
+    close(fence_fd);
+
+    goto out;
+
+
+fence_error_import:
+    close(fence_fd);
+
+fence_error_dup:
     chrm_egl_destroy_sync(render->egl, sync);
 
-    if (chrm_drm_import_sync_file(output->timeline, fence_fd)) {
-      chrm_log(CHRM_LOG_ERROR, "failed to import sync file into timeline");
-      return -1;
-    }
-    close(fence_fd);
+fence_error:
+    ret = 1;
+    goto out;
 
   } else {
     glFlush();
     glFinish();
   }
 
-  glBindFramebuffer(GL_FRAMEBUFFER, 0);
-
   output->need_redraw = 0;
-  return 0;
+
+out:
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  return ret;
+
 }
 
 static int on_shm_buffer_create(struct chrm_wl_connection *conn, chrm_wl_args args, void *userdata) {

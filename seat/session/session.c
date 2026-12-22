@@ -110,7 +110,7 @@ struct chrm_session *chrm_session_init(struct chrm_event_loop *loop, struct chrm
   backend->seat = chrm_seat_open(&seat_listener, backend);
   if (!backend->seat) goto error;
 
-  chrm_event_loop_add(loop, chrm_seat_get_fd(backend->seat), seat_event_cb, backend->seat);
+  chrm_event_loop_add(loop, chrm_seat_get_fd(backend->seat), seat_event_cb, backend->seat, NULL);
   if (chrm_seat_dispatch(backend->seat) == -1) goto error;
 
   struct chrm_input_libinput_interface libinput_interface = {

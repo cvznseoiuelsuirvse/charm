@@ -13,6 +13,7 @@
 
 #include "wayland/proto/presentation-time.h"
 #include "wayland/proto/ext-image-copy-capture-v1.h"
+#include "wayland/proto/linux-drm-syncobj-v1.h"
 
 #define chrm_output_backbuffer(output) (output)->swapchain.buffers[(output)->swapchain.front ^ 1]
 #define chrm_output_frontbuffer(output) (output)->swapchain.buffers[(output)->swapchain.front]
@@ -63,6 +64,7 @@ struct chrm_output {
 	} swapchain;
 
   struct chrm_drm_sync_object *timeline;
+  uint64_t timeline_point;
 
   chrm_list *cb; // struct chrm_callback *
 };
@@ -89,6 +91,7 @@ struct chrm_output_manager {
   struct wl_surface wl_surface;
   struct wp_presentation wp_presentation;
   struct ext_image_copy_capture_frame_v1 ext_image_copy_capture_frame_v1;
+  struct wp_linux_drm_syncobj_manager_v1 wp_linux_drm_syncobj_manager_v1;
 };
 
 struct chrm_output_manager *chrm_output_manager_init(struct chrm_session *session, struct chrm_event_loop *loop);

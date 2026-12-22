@@ -355,7 +355,7 @@ CHRM_EVENT_CALLBACK seat_server_callback(struct chrm_event_loop *loop, int fd, v
     chrm_log(CHRM_LOG_WARNING, "failed to set client fd to non-blocking");
   }
 
-  if (chrm_event_loop_add(loop, client_fd, diazepam_client_callback, userdata) == -1) {
+  if (chrm_event_loop_add(loop, client_fd, diazepam_client_callback, userdata, NULL) == -1) {
     chrm_log(CHRM_LOG_ERROR, "chrm_event_loop_add failed");
     return CHRM_EVENT_ERROR_FATAL;
   }
@@ -418,7 +418,7 @@ int main() {
   chrm_signal_handler_add(SIGUSR2, on_vt_activate, &serv);
   chrm_signal_handler_add(SIGINT,  cleanup, &serv);
 
-  chrm_event_loop_add(serv.event_loop, serv.fd, seat_server_callback, &serv);
+  chrm_event_loop_add(serv.event_loop, serv.fd, seat_server_callback, &serv, NULL);
   chrm_event_loop_run(serv.event_loop);
 
   cleanup(0, &serv);

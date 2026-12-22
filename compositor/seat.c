@@ -11,6 +11,7 @@
 
 static void enter(struct chrm_wl_surface *surface, double mx, double my, int devs) {
   struct chrm_wl_connection *conn = surface->obj->conn;
+  struct chrm_wl_pointer *ptr;
 
   int wl_pointer_serial = chrm_wl_serial();
   int wl_keyboard_serial = chrm_wl_serial();
@@ -30,6 +31,9 @@ static void enter(struct chrm_wl_surface *surface, double mx, double my, int dev
         if (devs & EVENT_POINTER) {
           chrm_wl_fixed hotspot_x = chrm_wl_fixed_from_double(mx);
           chrm_wl_fixed hotspot_y = chrm_wl_fixed_from_double(my);
+
+          ptr = o->data;
+          ptr->serial = wl_pointer_serial;
 
           wl_pointer_enter(conn, o->id, wl_pointer_serial, surface->obj->id, hotspot_x, hotspot_y);
           if (o->version >= WL_POINTER_FRAME_SINCE)

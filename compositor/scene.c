@@ -117,8 +117,8 @@ static void collect_window_tree(struct chrm_window *window, struct chrm_wl_surfa
   double S_h;
   get_surface_logical_buf_size(surface, &S_w, &S_h);
 
-  if (surface->viewport) {
-    struct chrm_wp_viewport_state *vp = &surface->viewport->active;
+  if (surface->wp_viewport) {
+    struct chrm_wp_viewport_state *vp = &surface->wp_viewport->active;
     if (vp->src.width > 0 && vp->src.height > 0) {
       s_x = vp->src.x;
       s_y = vp->src.y;

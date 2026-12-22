@@ -30,13 +30,13 @@ int chrm_wp_viewport_state_apply(struct chrm_wp_viewport *vp) {
     }
 
     a->src = p->src;
-    p->commited &= ~CHRM_WP_VIEWPORT_STATE_SRC;
   }
 
   if (p->commited & CHRM_WP_VIEWPORT_STATE_DST) { 
     a->dst = p->dst;    
-    p->commited &= ~CHRM_WP_VIEWPORT_STATE_DST;
   }
+
+  p->commited = 0;
 
   return 0;
 }
@@ -54,7 +54,7 @@ int wp_viewporter_get_viewport(struct chrm_wl_connection *conn, chrm_wl_args arg
 
 
   struct chrm_wl_surface *surface = wl_surface->data;
-  if (surface->viewport) {
+  if (surface->wp_viewport) {
     chrm_wl_error_set_and_return(self->id, WP_VIEWPORTER_ERROR_VIEWPORT_EXISTS,
                               "surface#%d already has a viewport",
                               wl_surface_id);
@@ -64,7 +64,7 @@ int wp_viewporter_get_viewport(struct chrm_wl_connection *conn, chrm_wl_args arg
 
   viewport->surface = surface;
   chrm_ref(surface);
-  surface->viewport = viewport;
+  surface->wp_viewport = viewport;
   chrm_ref(viewport);
 
   viewport->obj = chrm_wl_object_add(conn, wp_viewport_id, self->version, chrm_wl_interface_get("wp_viewport"), viewport);
@@ -140,7 +140,7 @@ int wp_viewport_destroy(struct chrm_wl_connection *conn, chrm_wl_args args) {
   struct chrm_wl_surface *surface = viewport->surface;
 
   if (surface) {
-    surface->viewport = NULL;
+    surface->wp_viewport = NULL;
     chrm_unref(viewport);
     chrm_unref(surface);
   }

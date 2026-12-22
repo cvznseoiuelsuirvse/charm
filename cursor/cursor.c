@@ -141,36 +141,6 @@ out:
   return 0;
 }
 
-int chrm_cursor_load(struct chrm_cursor *cur, const char *theme, size_t size) {
-  cur->size = size;
-
-  if (cur->impl->create(cur, &cur->impl->data, cur->impl->userdata)) {
-    chrm_log(CHRM_LOG_ERROR, "failed to create cursor");
-    goto error;
-  }
-
-  if (load_cursor_theme(cur, theme)) {
-    chrm_log(CHRM_LOG_ERROR, "failed to load cursor theme");
-    goto load_error;
-  }
-
-  chrm_log(CHRM_LOG_INFO, "cursor: %s. size: %d", cur->theme, cur->size);
-  for (int i = 0; i <= CHRM_CURSOR_ALL_RESIZE; i++) {
-    if (cur->shapes & ENUM_FLAG(i)) {
-      chrm_log(CHRM_LOG_INFO, "  shape %s (%d)", str_cursor_shape(i), i);
-    }
-  }
-
-  return 0;
-
-load_error:
-  cur->impl->free(cur, cur->impl->userdata);
-  cur->impl->data = NULL;
-
-error:
-  return 1;
-}
-
 static int set_timer(int fd, uint32_t wait_ms) {
   struct itimerspec t;
   t.it_value.tv_sec    = wait_ms / 1000;
@@ -204,6 +174,36 @@ CHRM_EVENT_CALLBACK on_frame_swap(struct chrm_event_loop *loop, int fd, void *us
   return CHRM_EVENT_OK;
 }
 
+int chrm_cursor_load(struct chrm_cursor *cur, const char *theme, size_t size) {
+  cur->size = size;
+
+  if (cur->impl->create(cur, &cur->impl->data, cur->impl->userdata)) {
+    chrm_log(CHRM_LOG_ERROR, "failed to create cursor");
+    goto error;
+  }
+
+  if (load_cursor_theme(cur, theme)) {
+    chrm_log(CHRM_LOG_ERROR, "failed to load cursor theme");
+    goto load_error;
+  }
+
+  chrm_log(CHRM_LOG_INFO, "cursor: %s. size: %d", cur->theme, cur->size);
+  for (int i = 0; i <= CHRM_CURSOR_ALL_RESIZE; i++) {
+    if (cur->shapes & ENUM_FLAG(i)) {
+      chrm_log(CHRM_LOG_INFO, "  shape %s (%d)", str_cursor_shape(i), i);
+    }
+  }
+
+  return 0;
+
+load_error:
+  cur->impl->free(cur, cur->impl->userdata);
+  cur->impl->data = NULL;
+
+error:
+  return 1;
+}
+
 
 int chrm_cursor_set_shape(struct chrm_cursor *cur, enum chrm_cursor_shape shape) {
   if (!(ENUM_FLAG(shape) & cur->shapes)) {
@@ -229,8 +229,13 @@ int chrm_cursor_set_shape(struct chrm_cursor *cur, enum chrm_cursor_shape shape)
         chrm_log_errno(CHRM_LOG_ERROR, "failed to create timerfd");
         goto error;
       }
+
+      if (chrm_event_loop_add(cur->loop, timer_fd, on_frame_swap, cur, &cur->res) == -1) {
+        chrm_log(CHRM_LOG_ERROR, "failed to add frame swap callback to the event loop");
+        goto error;
+      }
+
       cur->timer_fd = timer_fd;
-      chrm_event_loop_add(cur->loop, cur->timer_fd, on_frame_swap, cur);
     }
 
     if (set_timer(cur->timer_fd, cur->frame->wait_ms)) {
@@ -248,6 +253,15 @@ error:
 
 int chrm_cursor_move(struct chrm_cursor *cur, double x, double y) {
   return cur->impl->move(cur, x, y, cur->impl->data);
+}
+
+int chrm_cursor_hide(struct chrm_cursor *cur) {
+  if (cur->res) { 
+    chrm_event_loop_del(cur->loop, cur->res);
+    cur->res = NULL;
+    cur->timer_fd = 0;
+  }
+  return cur->impl->hide(cur, cur->impl->data);
 }
 
 struct chrm_cursor *chrm_cursor_init(struct chrm_output_manager *mgr, struct chrm_event_loop *loop) {

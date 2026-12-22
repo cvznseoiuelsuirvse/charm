@@ -2,7 +2,6 @@
 #include <fcntl.h>
 #include <assert.h>
 #include <sys/stat.h>
-#include <inttypes.h>
 
 #include "output/drm/drm.h"
 #include "output/drm/syncobj.h"
@@ -265,7 +264,7 @@ void chrm_drm_free_output(int drm_fd, struct chrm_output* output) {
   }
 
   if (output->timeline) {
-    chrm_drm_sync_object_free(output->timeline);
+    chrm_drm_sync_object_unref(output->timeline);
   }
 
   chrm_list_destroy(output->modes);

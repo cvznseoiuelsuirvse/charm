@@ -41,6 +41,16 @@ out:
   return ret;
 }
 
+int hw_hide(struct chrm_cursor *cur, void *data) {
+  struct hw_data *d = data;
+
+  if (drmModeSetCursor(d->drm_fd, cur->output->crtc.id, 0, cur->max_size, cur->max_size) != 0) {
+    chrm_log_errno(CHRM_LOG_ERROR, "drmModeSetCursor failed");
+    return 1;
+  }
+  return 0;
+}
+
 void hw_free(struct chrm_cursor *cursor, void *data) {
   struct hw_data *d = data;
   if (d->gbm_bo) gbm_bo_destroy(d->gbm_bo);
@@ -88,4 +98,5 @@ struct chrm_cursor_impl hw_impl = {
   .free   = hw_free,
   .move   = hw_move,
   .write  = hw_write,
+  .hide   = hw_hide,
 };

@@ -18,7 +18,6 @@
 #include "util/bitmap.h"
 #include "util/callback.h"
 
-#define MAX_CMSG_FDS 256
 
 #define USER_HANDLER_D         1 << 0
 #define USER_HANDLER           1 << 1
@@ -28,22 +27,6 @@ static char            __error_msg[STRING_SIZE] = {0};
 static chrm_wl_int        __error_code = 0;
 static chrm_wl_object_id  __error_object_id = 0;
 static int        __serial = 1;
-
-struct chrm_wl_connection {
-	struct chrm_wl_display *display;
-	int 	     client_fd;
-	chrm_map     *objects;
-	chrm_bitmap 	*client_id_pool;
-	chrm_bitmap 	*server_id_pool;
-  struct chrm_wl_connection_event_listener *listener;
-  void *listener_data;
-
-  uint8_t buffer[BUFFER_SIZE];
-  size_t buffer_size;
-
-  int send_fds[MAX_CMSG_FDS];
-  size_t send_fd_n;
-};
 
 struct message_header {
   uint32_t object_id;
@@ -77,7 +60,10 @@ static int connection_read(struct chrm_wl_connection *conn, uint8_t *buffer,
   m.msg_controllen = sizeof(cmsg); 
 
   struct cmsghdr *cmsghdr;
-  ssize_t n = recvmsg(conn->client_fd, &m, 0);
+  ssize_t received = recvmsg(conn->client_fd, &m, 0);
+  if (received < 0 && (errno == EAGAIN || errno == EINTR)) return 0;   /* nothing to do */
+  if (received <= 0) return DISPATCH_CLIENT_ERR;                        /* EOF or real error */
+
   for (cmsghdr = CMSG_FIRSTHDR(&m); 
        cmsghdr != NULL;
        cmsghdr = CMSG_NXTHDR(&m, cmsghdr)) {
@@ -90,7 +76,7 @@ static int connection_read(struct chrm_wl_connection *conn, uint8_t *buffer,
       req_fds[(*n_req_fds)++] = fds[i];
     }
   }
-  return n;
+  return received;
 }
 
 void chrm_wl_connection_callback_done(struct chrm_wl_connection *conn, chrm_wl_object_id id) {
@@ -446,7 +432,11 @@ struct chrm_wl_object *chrm_wl_object_add(struct chrm_wl_connection *conn, chrm_
                     uint32_t version, const struct chrm_wl_interface *interface,
                     void *data) {
 
-  if (chrm_wl_object_get(conn, id)) return NULL;
+  if (chrm_wl_object_get(conn, id)) {
+    chrm_log(CHRM_LOG_ERROR, "can't add an object with id %d. object #%d already exists", id, id);
+    return NULL;
+  }
+
   assert(interface);
 
   struct chrm_wl_object new_object = {
@@ -471,6 +461,7 @@ struct chrm_wl_object *chrm_wl_object_add(struct chrm_wl_connection *conn, chrm_
 
   new_object.id = id;
   chrm_log(CHRM_LOG_DEBUG, "add %s#%lu", interface->name, id);
+
   return chrm_map_set(conn->objects, id, &new_object, sizeof(new_object));
 }
 

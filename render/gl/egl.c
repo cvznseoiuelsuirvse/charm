@@ -103,6 +103,11 @@ static int load_egl_exts(struct chrm_egl *egl) {
     load_egl_proc(eglDupNativeFenceFDANDROID);
   }
 
+  if (has_ext_egl("EGL_KHR_wait_sync", exts_display)) {
+    egl->ext_support.KHR_wait_sync = 1;
+    load_egl_proc(eglWaitSyncKHR);
+  }
+
   return 0;
 
 }
@@ -288,14 +293,24 @@ EGLImageKHR chrm_egl_create_image_from_dmabuf(struct chrm_egl *egl, struct chrm_
   return image;
 }
 
-EGLSyncKHR chrm_egl_create_sync(struct chrm_egl *egl) {
-  EGLSyncKHR sync = egl->proc.eglCreateSyncKHR(egl->display, EGL_SYNC_NATIVE_FENCE_ANDROID, NULL);
+EGLSyncKHR chrm_egl_create_sync(struct chrm_egl *egl, const EGLint *attrib_list) {
+  EGLSyncKHR sync = egl->proc.eglCreateSyncKHR(egl->display, EGL_SYNC_NATIVE_FENCE_ANDROID, attrib_list);
   if (sync == EGL_NO_SYNC_KHR) {
     egl_error("eglCreateSyncKHR");
     return NULL;
   }
 
   return sync;
+}
+
+EGLBoolean chrm_egl_wait_sync(struct chrm_egl *egl, EGLSyncKHR sync) {
+  EGLint error = egl->proc.eglWaitSyncKHR(egl->display, sync, 0);
+  if (error == EGL_FALSE) {
+    egl_error("eglWaitSyncKHR");
+    return EGL_FALSE;
+  }
+
+  return EGL_TRUE;
 }
 
 void chrm_egl_destroy_sync(struct chrm_egl *egl, EGLSyncKHR sync) {

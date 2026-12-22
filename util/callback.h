@@ -19,9 +19,10 @@
 struct chrm_callback {
   void *listeners;
   void *userdata;
+  chrm_list **storage;
 };
 
-struct chrm_callback *chrm_callback_add(chrm_list *cb_list, void *listeners, void *userdata);
-void chrm_callback_remove(chrm_list **cb_list, struct chrm_callback *cb);
+struct chrm_callback *chrm_callback_add(chrm_list **cb_list, void *listeners, void *userdata);
+void chrm_callback_remove(struct chrm_callback *cb);
 
 #endif

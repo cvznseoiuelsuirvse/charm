@@ -11,27 +11,24 @@ void chrm_zwlr_layer_surface_state_apply(struct chrm_zwlr_layer_surface *surface
   struct chrm_zwlr_layer_surface_state *p = &surface->pending;
   struct chrm_zwlr_layer_surface_state *a = &surface->active;
 
-  if (p->commited & CHRM_ZWLR_LAYER_SURFACE_STATE_LAYER) {
+  if (p->commited & CHRM_ZWLR_LAYER_SURFACE_STATE_LAYER)
     a->layer = p->layer;
-    p->commited &= ~CHRM_ZWLR_LAYER_SURFACE_STATE_LAYER;
-  }
-  if (p->commited & CHRM_ZWLR_LAYER_SURFACE_STATE_ANCHOR) {
+
+  if (p->commited & CHRM_ZWLR_LAYER_SURFACE_STATE_ANCHOR)
     a->anchor = p->anchor;
-    p->commited &= ~CHRM_ZWLR_LAYER_SURFACE_STATE_ANCHOR;
-  }
+
   if (p->commited & CHRM_ZWLR_LAYER_SURFACE_STATE_SIZE) {
     a->width = p->width;
     a->height = p->height;
-    p->commited &= ~CHRM_ZWLR_LAYER_SURFACE_STATE_SIZE;
   }
-  if (p->commited & CHRM_ZWLR_LAYER_SURFACE_STATE_EXCLUSIVE_ZONE) {
+
+  if (p->commited & CHRM_ZWLR_LAYER_SURFACE_STATE_EXCLUSIVE_ZONE)
     a->exclusive_zone = p->exclusive_zone;
-    p->commited &= ~CHRM_ZWLR_LAYER_SURFACE_STATE_EXCLUSIVE_ZONE;
-  }
-  if (p->commited & CHRM_ZWLR_LAYER_SURFACE_STATE_KEYBOARD_INTERAC) {
+
+  if (p->commited & CHRM_ZWLR_LAYER_SURFACE_STATE_KEYBOARD_INTERAC)
     a->keyboard_interactivity = p->keyboard_interactivity;
-    p->commited &= ~CHRM_ZWLR_LAYER_SURFACE_STATE_KEYBOARD_INTERAC;
-  }
+
+  p->commited = 0;
 };
 
 int zwlr_layer_shell_v1_get_layer_surface(struct chrm_wl_connection *conn, chrm_wl_args args) {
@@ -73,7 +70,7 @@ int zwlr_layer_shell_v1_get_layer_surface(struct chrm_wl_connection *conn, chrm_
   chrm_ref(surface);
   surface->role = CHRM_WL_SURFACE_ROLE_LAYER_SURFACE;
 
-  surface->wlr_layer_surface = layer_surface;
+  surface->zwlr_layer_surface = layer_surface;
   chrm_ref(layer_surface);
 
   layer_surface->pending.layer = layer;
@@ -153,7 +150,7 @@ int zwlr_layer_surface_v1_destroy(struct chrm_wl_connection *conn, chrm_wl_args 
 
   free(layer_surface->namespace);
 
-  layer_surface->surface->wlr_layer_surface = NULL;
+  layer_surface->surface->zwlr_layer_surface = NULL;
   chrm_unref(layer_surface->surface);
   
   layer_surface->surface = NULL;

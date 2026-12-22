@@ -100,18 +100,18 @@ void chrm_xdg_surface_state_apply(struct chrm_xdg_surface *surface) {
     surface->initialized = 1;
   }
 
-    if (p->commited & CHRM_XDG_SURFACE_STATE_MAX_SIZE) {
-      a->max = p->max;
-      p->commited &= ~CHRM_XDG_SURFACE_STATE_MAX_SIZE;
-    }
+  if (p->commited & CHRM_XDG_SURFACE_STATE_MAX_SIZE) {
+    a->max = p->max;
+  }
+
   if (p->commited & CHRM_XDG_SURFACE_STATE_MIN_SIZE) {
     a->min = p->min;
-    p->commited &= ~CHRM_XDG_SURFACE_STATE_MIN_SIZE;
   }
   if (p->commited & CHRM_XDG_SURFACE_STATE_GEO) {
     a->geo = p->geo;
-    p->commited &= ~CHRM_XDG_SURFACE_STATE_GEO;
   }
+
+  p->commited = 0;
 }
 
 int xdg_wm_base_get_xdg_surface(struct chrm_wl_connection *conn, union chrm_wl_arg *args) {

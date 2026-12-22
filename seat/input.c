@@ -299,7 +299,7 @@ CHRM_EVENT_CALLBACK libinput_dispatch_handler(struct chrm_event_loop *loop, int 
 }
 
 void chrm_input_add_event_listener(struct chrm_input *input, struct chrm_input_events *subs, void *userdata) {
-  chrm_callback_add(input->event_cb, subs, userdata);
+  chrm_callback_add(&input->event_cb, subs, userdata);
 }
 
 void chrm_input_add_combo(struct chrm_input *input, uint32_t mod_mask,
@@ -443,7 +443,7 @@ chrm_input_init(struct chrm_event_loop *loop,
   }
 
   int fd = libinput_get_fd(libinput);
-  chrm_event_loop_add(loop, fd, libinput_dispatch_handler, input);
+  chrm_event_loop_add(loop, fd, libinput_dispatch_handler, input, NULL);
 
   input->event_cb = chrm_list_new();
   input->combo_cb = chrm_list_new();

@@ -3,10 +3,12 @@
 
 #include "wayland/types.h"
 #include "util/map.h"
+#include "util/bitmap.h"
 
 #define DISPATCH_PROTO_ERR  -1
 #define DISPATCH_FATAL_ERR  -2
 #define DISPATCH_CLIENT_ERR -3
+#define MAX_CMSG_FDS 256
 
 #define CHRM_WL_OBJECT_NEW_SERVER_ID 0
 
@@ -33,6 +35,25 @@
   } while (0);
 
 struct chrm_wl_display;
+
+struct chrm_wl_connection {
+  struct chrm_event_loop_resource *res;
+
+	struct chrm_wl_display *display;
+	int 	     client_fd;
+	chrm_map     *objects;
+	chrm_bitmap 	*client_id_pool;
+	chrm_bitmap 	*server_id_pool;
+  struct chrm_wl_connection_event_listener *listener;
+  void *listener_data;
+
+  uint8_t buffer[BUFFER_SIZE];
+  size_t buffer_size;
+
+  int send_fds[MAX_CMSG_FDS];
+  size_t send_fd_n;
+};
+
 struct chrm_wl_message {
 	chrm_wl_object_id id;
 	uint32_t op;

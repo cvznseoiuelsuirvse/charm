@@ -42,6 +42,14 @@ struct chrm_dmabuf {
 	struct chrm_gles_texture *texture;
 
   struct chrm_renderer *renderer;
+
+  struct chrm_drm_sync_object *acquire_tl;
+  uint64_t acquire_point;
+
+  struct chrm_drm_sync_object *release_tl;
+  uint64_t release_point;
+
+  int sampled_pt;
 };
 
 struct chrm_rawbuf {

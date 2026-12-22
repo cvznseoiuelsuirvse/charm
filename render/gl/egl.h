@@ -14,6 +14,7 @@ struct chrm_egl {
 		int EXT_image_dma_buf_import_modifiers;
     int ANDROID_native_fence_sync;
     int KHR_fence_sync;
+    int KHR_wait_sync;
 	} ext_support;
 
 	struct {
@@ -37,7 +38,8 @@ void chrm_egl_free(struct chrm_egl *egl);
 struct chrm_format *chrm_egl_query_formats(struct chrm_egl *egl, size_t *n_entries);
 EGLImageKHR chrm_egl_create_image_from_dmabuf(struct chrm_egl *egl, struct chrm_dmabuf *dmabuf);
 
-EGLSyncKHR chrm_egl_create_sync(struct chrm_egl *egl);
+EGLSyncKHR chrm_egl_create_sync(struct chrm_egl *egl, const EGLint *attrib_list);
+EGLBoolean chrm_egl_wait_sync(struct chrm_egl *egl, EGLSyncKHR sync);
 void chrm_egl_destroy_sync(struct chrm_egl *egl, EGLSyncKHR sync);
 EGLint chrm_egl_dup_fence_fd(struct chrm_egl *egl, EGLSyncKHR sync);
 

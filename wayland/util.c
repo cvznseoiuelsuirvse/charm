@@ -1,4 +1,3 @@
-#include <stdint.h>
 #include <assert.h>
 #include <string.h>
 #include <stdlib.h>
@@ -82,4 +81,17 @@ void write_array(uint8_t *buffer, size_t *offset, const uint8_t *array, size_t a
     }
 
     *offset += padded_array_size;
+}
+
+const char *role_to_string(enum chrm_wl_surface_roles role) {
+  switch (role) {
+    case CHRM_WL_SURFACE_ROLE_XDG_TOPLEVEL:   return "xdg_toplevel";
+    case CHRM_WL_SURFACE_ROLE_XDG_POPUP:      return "xdg_popup";
+    case CHRM_WL_SURFACE_ROLE_SUBSURFACE:     return "subsurface";
+    case CHRM_WL_SURFACE_ROLE_DND_ICON:       return "dnd_icon";
+    case CHRM_WL_SURFACE_ROLE_LAYER_SURFACE:  return "layer_surface";
+    default:                                  return "unknown";
+  }
+
+  
 }

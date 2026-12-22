@@ -10,8 +10,11 @@
 #include "wayland/impl/xdg-shell.h"
 #include "wayland/impl/viewporter.h"
 #include "wayland/impl/wlr-layer-shell-unstable-v1.h"
+#include "wayland/impl/linux-drm-syncobj-v1.h"
 
 #include "wayland/display.h"
+#include "wayland/util.h"
+
 #include "output/drm/util.h"
 
 #include "util/log.h"
@@ -45,9 +48,9 @@ static int surface_check_mapped(struct chrm_wl_surface *s) {
     case CHRM_WL_SURFACE_ROLE_XDG_POPUP:
       return s->xdg_surface && s->xdg_surface->ack_configure;
     case CHRM_WL_SURFACE_ROLE_LAYER_SURFACE:
-      return s->wlr_layer_surface && s->wlr_layer_surface->ack_configure;
+      return s->zwlr_layer_surface && s->zwlr_layer_surface->ack_configure;
     case CHRM_WL_SURFACE_ROLE_SUBSURFACE:
-      return s->subsurface && s->subsurface->parent->mapped;
+      return s->wl_subsurface && s->wl_subsurface->parent->mapped;
     default:
       return 0;
   }
@@ -76,6 +79,15 @@ int chrm_wl_surface_state_apply(struct chrm_wl_surface *surface) {
   struct chrm_wl_surface_state *p = &surface->pending;
   struct chrm_wl_surface_state *a = &surface->active;
 
+  int error = 0;
+
+  if (surface->wp_viewport)
+    error = chrm_wp_viewport_state_apply(surface->wp_viewport);
+  if (surface->wp_linux_drm_syncobj_surface_v1)
+    error = chrm_wp_linux_drm_syncobj_surface_v1_state_apply(surface->wp_linux_drm_syncobj_surface_v1);
+
+  if (error) goto out;
+
   if (p->commited & CHRM_WL_SURFACE_STATE_BUFFER)   { 
     if (a->buffer != p->buffer) {
       surface->prev_buffer = a->buffer;
@@ -92,12 +104,10 @@ int chrm_wl_surface_state_apply(struct chrm_wl_surface *surface) {
   };
 
   if (p->commited & CHRM_WL_SURFACE_STATE_DAMAGE) {
-    struct chrm_wl_region_rect *r;
-    chrm_list_clear(a->damage);
-    chrm_list_for_each(p->damage, r) {
-      chrm_list_push(a->damage, r, sizeof(*r));
-    }
-
+    chrm_list *l = a->damage;
+    a->damage = p->damage;
+    chrm_list_clear(l);
+    p->damage = l;
     p->commited &= ~CHRM_WL_SURFACE_STATE_DAMAGE;
   };
 
@@ -108,7 +118,7 @@ int chrm_wl_surface_state_apply(struct chrm_wl_surface *surface) {
   };
 
   if (p->commited & CHRM_WL_SURFACE_STATE_OPAQUE) {
-    memcpy(a->input, p->input, sizeof(a->input));
+    memcpy(a->opaque, p->opaque, sizeof(a->opaque));
     a->opaque_count = p->opaque_count;
     p->commited &= ~CHRM_WL_SURFACE_STATE_OPAQUE;
   };
@@ -122,11 +132,12 @@ int chrm_wl_surface_state_apply(struct chrm_wl_surface *surface) {
     p->commited &= ~CHRM_WL_SURFACE_STATE_TRANSFORM;
   };
 
-  int error = 0;
-  if (surface->xdg_surface)       chrm_xdg_surface_state_apply(surface->xdg_surface);
-  if (surface->wlr_layer_surface) chrm_zwlr_layer_surface_state_apply(surface->wlr_layer_surface);
-  if (surface->viewport)          error = chrm_wp_viewport_state_apply(surface->viewport);
+  if (surface->xdg_surface)       
+    chrm_xdg_surface_state_apply(surface->xdg_surface);
+  if (surface->zwlr_layer_surface)            
+    chrm_zwlr_layer_surface_state_apply(surface->zwlr_layer_surface);
 
+out:
   return error;
 };
 
@@ -447,10 +458,10 @@ int wl_surface_destroy(struct chrm_wl_connection *conn, chrm_wl_args args) {
     chrm_unref(surface->pending.buffer);
   }
 
-  if (surface->wlr_layer_surface) {
-    surface->wlr_layer_surface->surface = NULL;
-    chrm_unref(surface->wlr_layer_surface);
-    surface->wlr_layer_surface = NULL;
+  if (surface->zwlr_layer_surface) {
+    surface->zwlr_layer_surface->surface = NULL;
+    chrm_unref(surface->zwlr_layer_surface);
+    surface->zwlr_layer_surface = NULL;
     chrm_unref(surface);
   }
 
@@ -461,10 +472,10 @@ int wl_surface_destroy(struct chrm_wl_connection *conn, chrm_wl_args args) {
       chrm_unref(surface);
   }
 
-  if (surface->subsurface) {
-      surface->subsurface->surface = NULL;
-      chrm_unref(surface->subsurface);
-      surface->subsurface = NULL;
+  if (surface->wl_subsurface) {
+      surface->wl_subsurface->surface = NULL;
+      chrm_unref(surface->wl_subsurface);
+      surface->wl_subsurface = NULL;
       chrm_unref(surface);
   }
 
@@ -480,10 +491,10 @@ int wl_surface_destroy(struct chrm_wl_connection *conn, chrm_wl_args args) {
     surface->children = NULL;
   }
 
-  if (surface->viewport) {
-    surface->viewport->surface = NULL;
-    chrm_unref(surface->viewport);
-    surface->viewport = NULL;
+  if (surface->wp_viewport) {
+    surface->wp_viewport->surface = NULL;
+    chrm_unref(surface->wp_viewport);
+    surface->wp_viewport = NULL;
     chrm_unref(surface);
   }
 
@@ -573,6 +584,7 @@ int wl_surface_attach(struct chrm_wl_connection *conn, chrm_wl_args args) {
   if (self->version >= 5 && (x > 0 || y > 0))
     chrm_wl_error_set_and_return(args[0].o, WL_SURFACE_ERROR_INVALID_OFFSET,
                               "invalid x or y", self->version);
+
   struct chrm_wl_buffer *buffer = NULL;
   if (buf_id > 0) {
     struct chrm_wl_object *wl_buffer;
@@ -597,7 +609,7 @@ int wl_surface_commit(struct chrm_wl_connection *conn, chrm_wl_args args) {
   struct chrm_wl_surface *surface = self->data;
   int error = 0;
 
-  if (surface->subsurface && surface->subsurface->sync) return 0;
+  if (surface->wl_subsurface && surface->wl_subsurface->sync) return 0;
 
   if ((error = chrm_wl_surface_state_apply(surface))) return error;
   
@@ -668,14 +680,15 @@ int wl_subcompositor_get_subsurface(struct chrm_wl_connection *conn, chrm_wl_arg
   if (surface->role) {
     chrm_unref(subsurface);
     chrm_wl_error_set_and_return(args[0].o, WL_SUBCOMPOSITOR_ERROR_BAD_SURFACE,
-                              "child surface already has a role");
+                                 "child surface already has a role (%s)",
+                                 role_to_string(surface->role));
   }
 
   subsurface->sync = 1;
   subsurface->parent = surface_parent;
   chrm_ref(surface_parent);
 
-  surface->subsurface = subsurface;
+  surface->wl_subsurface = subsurface;
   chrm_ref(subsurface);
 
   subsurface->surface = surface;
@@ -751,7 +764,7 @@ int wl_subsurface_destroy(struct chrm_wl_connection *conn, chrm_wl_args args) {
 
   if (surface) {
     surface->role = 0;
-    surface->subsurface = NULL;
+    surface->wl_subsurface = NULL;
     chrm_unref(surface);
     chrm_unref(subsurface);
   }
@@ -804,15 +817,47 @@ int wl_seat_get_pointer(struct chrm_wl_connection *conn, union chrm_wl_arg *args
 
   struct chrm_wl_pointer *pointer = chrm_malloc(sizeof(*pointer));
   pointer->seat = self;
+  pointer->image = NULL;
   pointer->obj = chrm_wl_object_add(conn, wl_pointer_id, self->version, chrm_wl_interface_get("wl_pointer"), pointer);
   return 0;
 }
 
 int wl_pointer_set_cursor(struct chrm_wl_connection *conn, chrm_wl_args args) {
+  struct chrm_wl_object *self = chrm_wl_self(conn, args);
+  struct chrm_wl_pointer *ptr = self->data;
+
+  chrm_wl_object_id wl_surface_id = args[2].o;
+  struct chrm_wl_object *wl_surface;
+  struct chrm_wl_surface *surface;
+
+  if (ptr->image) chrm_unref(ptr->image);
+
+  if (!wl_surface_id) {
+    ptr->image = NULL;
+  } else {
+    CHRM_WL_CHECK_IF_REGISTERED(wl_surface_id, wl_surface);
+    surface = wl_surface->data;
+
+    if (surface->role)
+      chrm_wl_error_set_and_return(self->id, WL_POINTER_ERROR_ROLE,
+                                   "provided surface already has a role (%s)",
+                                   role_to_string(surface->role));
+
+    ptr->image = surface;
+    chrm_ref(surface);
+  }
+
   return 0;
 }
 
-int wl_pointer_release(struct chrm_wl_connection *conn, chrm_wl_args args) { CHRM_WL_DESTRUCTOR(conn, args); }
+int wl_pointer_release(struct chrm_wl_connection *conn, chrm_wl_args args) { 
+  struct chrm_wl_object *self = chrm_wl_self(conn, args);
+  struct chrm_wl_pointer *ptr = self->data;
+
+  if (ptr->image) chrm_unref(ptr->image);
+  chrm_wl_object_del(conn, self->id);
+  return 0;
+}
 
 int wl_seat_get_keyboard(struct chrm_wl_connection *conn, union chrm_wl_arg *args) {
   struct chrm_wl_object *self = chrm_wl_self(conn, args);

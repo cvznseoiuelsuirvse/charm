@@ -14,6 +14,7 @@ cc = meson.get_compiler('c')
 
 c_args = [
   '-Wno-unused-parameter',
+  '-Wno-cpp',
   '-D_GNU_SOURCE',
 ]
 

@@ -73,6 +73,7 @@ struct chrm_cursor {
 
   struct chrm_output *output;
   struct chrm_event_loop *loop;
+  struct chrm_event_loop_resource *res;
 
   struct chrm_cursor_impl *impl;
 };
@@ -82,6 +83,7 @@ struct chrm_cursor_impl {
   void (*free)(struct chrm_cursor *cur, void *data);
   int  (*move)(struct chrm_cursor *cur, double x, double y, void *data);
   int  (*write)(struct chrm_cursor *cur, void *buffer, size_t size, void *data);
+  int  (*hide)(struct chrm_cursor *cur, void *data);
 
   void  *data;
   void  *userdata;
@@ -91,6 +93,7 @@ struct chrm_cursor *chrm_cursor_init(struct chrm_output_manager *mgr, struct chr
 int chrm_cursor_load(struct chrm_cursor *cur, const char *theme, size_t size);
 int chrm_cursor_set_shape(struct chrm_cursor *cur, enum chrm_cursor_shape shape);
 int chrm_cursor_move(struct chrm_cursor *cur, double x, double y);
+int chrm_cursor_hide(struct chrm_cursor *cur);
 void chrm_cursor_free(struct chrm_cursor *cur);
 
 #endif

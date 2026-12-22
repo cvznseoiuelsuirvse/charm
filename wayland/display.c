@@ -5,6 +5,7 @@
 #include <assert.h>
 
 #include "wayland/display.h"
+#include "wayland/server.h"
 
 #include "util/event_loop.h"
 #include "util/helpers.h"
@@ -126,11 +127,12 @@ void chrm_wl_interface_add_listener(const char *name, void *l, void *userdata) {
 
   if (!iface->cb)
     iface->cb = chrm_list_new();
-  chrm_callback_add(iface->cb, l, userdata);
+  chrm_callback_add(&iface->cb, l, userdata);
 }
 
 CHRM_EVENT_CALLBACK client_epoll_callback(struct chrm_event_loop *loop, int fd, void *data) {
   struct chrm_wl_connection *conn = data;
+  struct chrm_event_loop_resource *res = conn->res;
   struct chrm_wl_display *display = chrm_wl_connection_get_display(conn);
   int ret;
 
@@ -148,6 +150,7 @@ out:
       chrm_callback_notify_all(display->cb, chrm_wl_display_events, connection_gone, conn);
       chrm_list_remove(&display->connections, conn);
       chrm_wl_connection_free(conn);
+      chrm_event_loop_del(loop, res);
       return CHRM_EVENT_ERROR_FATAL;
 
     case DISPATCH_PROTO_ERR:
@@ -180,7 +183,7 @@ CHRM_EVENT_CALLBACK server_epoll_callback(struct chrm_event_loop *loop, int fd, 
   }
   
 
-  if (chrm_event_loop_add(loop, client_fd, client_epoll_callback, connection) == -1) {
+  if (chrm_event_loop_add(loop, client_fd, client_epoll_callback, connection, &connection->res) == -1) {
     chrm_log(CHRM_LOG_ERROR, "chrm_event_loop_add failed");
     return CHRM_EVENT_ERROR_FATAL;
   }
@@ -192,7 +195,7 @@ CHRM_EVENT_CALLBACK server_epoll_callback(struct chrm_event_loop *loop, int fd, 
 }
 
 void chrm_wl_display_listen(struct chrm_wl_display *display, struct chrm_wl_display_events *listeners, void *userdata) {
-  chrm_callback_add(display->cb, listeners, userdata);
+  chrm_callback_add(&display->cb, listeners, userdata);
 }
 
 struct chrm_wl_display *chrm_wl_display_init(struct chrm_event_loop *loop) {
@@ -209,7 +212,7 @@ struct chrm_wl_display *chrm_wl_display_init(struct chrm_event_loop *loop) {
     return NULL;
   }
 
-  chrm_event_loop_add(loop, fd, server_epoll_callback, display);
+  chrm_event_loop_add(loop, fd, server_epoll_callback, display, NULL);
 
   display->connections = chrm_list_new();
 

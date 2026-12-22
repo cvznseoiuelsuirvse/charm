@@ -21,6 +21,7 @@
 #include "wayland/impl/ext-data-control-v1.h"
 #include "wayland/impl/wlr-layer-shell-unstable-v1.h"
 #include "wayland/impl/ext-image-copy-capture-v1.h"
+#include "wayland/impl/cursor-shape-v1.h"
 
 #include "compositor/window.h"
 #include "compositor/seat.h"
@@ -144,9 +145,9 @@ struct clipboard_selection {
 };
 
 enum client_state {
-	CLIENT_NORMAL,
-	CLIENT_FLOAT,
-	CLIENT_FULLSCREEN,
+	CLIENT_NORMAL     = 1 << 0,
+	CLIENT_FLOAT      = 1 << 1,
+	CLIENT_FULLSCREEN = 1 << 2,
 };
 
 
@@ -182,6 +183,8 @@ struct {
     double y[2];
     int coords;
     int is_dragging;
+    int is_hidden;
+    struct chrm_wl_surface *surface;
   } pointer;
   
   struct {
@@ -227,6 +230,7 @@ struct {
   struct wl_seat                                    wl_seat;
   struct wl_compositor                              wl_compositor;
   struct wl_surface                                 wl_surface;
+  struct wl_pointer                                 wl_pointer;
   struct xdg_surface                                xdg_surface;
   struct xdg_toplevel                               xdg_toplevel;
   struct wl_data_device                             wl_data_device;
@@ -308,6 +312,7 @@ WL_LISTENER(on_wl_seat_get_pointer);
 WL_LISTENER(on_wl_compositor_surface_create);
 WL_LISTENER(on_wl_surface_commit);
 WL_LISTENER(on_wl_surface_destroy);
+WL_LISTENER(on_wl_pointer_set_cursor);
 WL_LISTENER(on_xdg_surface_get_toplevel);
 WL_LISTENER(on_xdg_surface_ack_configure);
 WL_LISTENER(on_xdg_toplevel_set_title);
@@ -638,8 +643,8 @@ struct client *client_from_surface(struct chrm_wl_surface *surface, struct chrm_
   if (!surface) return NULL;
 
   for (;;) {
-    if (surface->subsurface && surface->subsurface->parent) {
-      surface = surface->subsurface->parent;
+    if (surface->wl_subsurface && surface->wl_subsurface->parent) {
+      surface = surface->wl_subsurface->parent;
       continue;
     }
     if (surface->xdg_surface && surface->xdg_surface->parent) {
@@ -705,7 +710,7 @@ void client_map(struct client *client, struct chrm_wl_surface *surface) {
     client_border_set_visibility(client, 1);
   } else if (is_client(client, CHRM_SCENE_NODE_SURFACE)) {
     if (surface->role == CHRM_WL_SURFACE_ROLE_LAYER_SURFACE) {
-      struct chrm_zwlr_layer_surface *layer_surface = surface->wlr_layer_surface;
+      struct chrm_zwlr_layer_surface *layer_surface = surface->zwlr_layer_surface;
 
       struct chrm_output *output = charm.focused_mon->output;
       struct chrm_output_mode *mode = output->current_mode;
@@ -984,10 +989,11 @@ void client_set_fullscreen(struct client *client, struct monitor *mon) {
   window->y = mon->y;
 
   client->state = (client->state & ~CLIENT_FLOAT) | CLIENT_FULLSCREEN;
-  window->states |= XDG_TOPLEVEL_STATE_FULLSCREEN;
+  window->states |= ENUM_FLAG(XDG_TOPLEVEL_STATE_FULLSCREEN);
 
   charm.fullscreen |= client->tag;
   client->node->layer = CHRM_SCENE_LAYER_OVERLAY;
+
   client_raise(client);
   client_border_set_visibility(client, 0);
   LAYOUT(mon);
@@ -996,7 +1002,7 @@ void client_set_fullscreen(struct client *client, struct monitor *mon) {
 void client_unset_fullscreen(struct client *client) {
   struct chrm_window *window = client->node->data;
   client->state &= ~CLIENT_FULLSCREEN;
-  window->states &= ~XDG_TOPLEVEL_STATE_FULLSCREEN;
+  window->states &= ~ENUM_FLAG(XDG_TOPLEVEL_STATE_FULLSCREEN);
   charm.fullscreen &= ~client->tag;
   client->node->layer = CHRM_SCENE_LAYER_NORMAL;
   client_border_set_visibility(client, 1);
@@ -1239,8 +1245,21 @@ int on_wl_surface_commit(struct chrm_wl_connection *conn, chrm_wl_args args, voi
         chrm_window_activate(client->node->data);
     }
 
-
     if (client->node) chrm_scene_node_update(client->node);
+  }
+
+  if (surface == charm.pointer.surface) {
+    chrm_log(CHRM_LOG_DEBUG, 
+        "is_hidden=%d active=%p",
+        charm.pointer.is_hidden, surface->active.buffer);
+
+    if (surface->active.buffer && charm.pointer.is_hidden) {
+      chrm_cursor_set_shape(charm.pointer.cur, charm.pointer.cur->shape);
+      charm.pointer.is_hidden = 0;
+    } else if (!charm.pointer.is_hidden) {
+      chrm_cursor_hide(charm.pointer.cur);
+      charm.pointer.is_hidden = 1;
+    }
   }
 
   if (surface->output) output_commit(surface->output);
@@ -1255,11 +1274,41 @@ int on_wl_surface_destroy(struct chrm_wl_connection *conn, chrm_wl_args args, vo
   chrm_log_value(client, "%p");
 
   if (client && client->mapped) client_unmap(client, surface);
+  if (surface == charm.pointer.surface) {
+    if (charm.pointer.is_hidden) {
+      chrm_cursor_set_shape(charm.pointer.cur, charm.pointer.cur->shape);
+      charm.pointer.is_hidden = 0;
+    }
+    charm.pointer.surface = NULL;
+  }
 
   struct chrm_output *output = surface->output;
   if (output) {
     output_commit(output);
   }
+  return 0;
+}
+
+int on_wl_pointer_set_cursor(struct chrm_wl_connection *conn, chrm_wl_args args, void *userdata) {
+  struct chrm_wl_object *self = chrm_wl_self(conn, args);
+  struct chrm_wl_pointer *ptr = self->data;
+  struct chrm_wl_surface *image = ptr->image;
+
+  chrm_wl_uint serial = args[1].i;
+  // chrm_wl_int hx = args[3].i;
+  // chrm_wl_int hy = args[4].i;
+
+  if (serial == ptr->serial) 
+    charm.pointer.surface = image;
+
+  // if (!image || !image->active.buffer) {
+  //   chrm_cursor_hide(charm.pointer.cur);
+  //   charm.pointer.is_hidden = 1;
+  // } else if (charm.pointer.is_hidden) {
+  //   chrm_cursor_set_shape(charm.pointer.cur, charm.pointer.cur->shape);
+  //   charm.pointer.is_hidden = 0;
+  // }
+
   return 0;
 }
 
@@ -1337,6 +1386,7 @@ int on_xdg_toplevel_set_fullscreen(struct chrm_wl_connection *conn, chrm_wl_args
   }
 
   client_set_fullscreen(client, mon);
+  // chrm_window_activate(struct chrm_window *window)
   return 0;
 }
 
@@ -1578,13 +1628,14 @@ int on_ext_data_control_manager_v1_get_data_device(struct chrm_wl_connection *co
 }
 
 int on_wp_cursor_shape_device_v1_set_shape(struct chrm_wl_connection *conn, chrm_wl_args args, void *userdata) {
-  struct client *client = charm.focused_client;
-  if (!client) return 0;
-
-  enum chrm_cursor_shape shape = args[2].u;
-  if (conn == client->conn) {
-    chrm_cursor_set_shape(charm.pointer.cur, shape);
+  struct chrm_wp_cursor_shape_device_v1 *shape_dev = chrm_wl_self(conn, args)->data;
+  chrm_wl_uint serial = args[1].u;
+  
+  if (serial == shape_dev->pointer->serial) {
+    chrm_cursor_set_shape(charm.pointer.cur, (enum chrm_cursor_shape)shape_dev->shape);
+    charm.pointer.is_hidden = 0;
   }
+
   return 0;
 }
 
@@ -2528,6 +2579,9 @@ mode_iter_end:
   charm.wl_surface.destroy = on_wl_surface_destroy;
   wl_surface_listen(&charm.wl_surface, NULL);
 
+  charm.wl_pointer.set_cursor = on_wl_pointer_set_cursor;
+  wl_pointer_listen(&charm.wl_pointer, NULL);
+
   charm.xdg_surface.get_toplevel = on_xdg_surface_get_toplevel;
   charm.xdg_surface.ack_configure = NULL;
   xdg_surface_listen(&charm.xdg_surface, NULL);
@@ -2598,11 +2652,14 @@ mode_iter_end:
 
   chrm_wl_interface_support("zwlr_layer_shell_v1", NULL, NULL);
 
+  chrm_wl_interface_support("zwp_pointer_constraints_v1", NULL, NULL);
+
+
   for (size_t i = 0; i < LENGTH(autostart); i++) {
     charm.pids[i] = spawn_proc(autostart[i]);;
   }
 
-  chrm_event_loop_add(loop, STDIN_FILENO, stdin_text, NULL);
+  chrm_event_loop_add(loop, STDIN_FILENO, stdin_text, NULL, NULL);
 
   ret = chrm_event_loop_run(loop);
 

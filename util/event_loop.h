@@ -26,7 +26,7 @@ struct chrm_event_loop {
 
 typedef chrm_event_callback_status(*chrm_event_callback)(struct chrm_event_loop *loop, int fd, void *userdata);
 
-struct chrm_event_resource {
+struct chrm_event_loop_resource {
 	int fd;
 	chrm_event_callback callback;
 	void *userdata;
@@ -35,8 +35,10 @@ struct chrm_event_resource {
 
 struct chrm_event_loop * chrm_event_loop_init();
 int chrm_event_loop_run(struct chrm_event_loop *loop);
-int chrm_event_loop_add(struct chrm_event_loop *loop, int fd, chrm_event_callback callback, void *userdata);
-int chrm_event_loop_del(struct chrm_event_loop *loop, struct chrm_event_resource *resource);
+int chrm_event_loop_add(struct chrm_event_loop *loop, int fd,
+                        chrm_event_callback callback, void *userdata,
+                        struct chrm_event_loop_resource **res);
+int chrm_event_loop_del(struct chrm_event_loop *loop, struct chrm_event_loop_resource *res);
 void chrm_event_loop_stop(struct chrm_event_loop *loop);
 void chrm_event_loop_free(struct chrm_event_loop *loop);
 

@@ -48,6 +48,7 @@ struct chrm_wl_shm_pool {
 
 struct chrm_wl_buffer {
   CHRM_WL_BASE;
+
   struct chrm_wl_shm_pool *pool;
 
   struct chrm_dmabuf *dma;
@@ -83,10 +84,12 @@ struct chrm_wl_surface {
 	enum chrm_wl_surface_roles role;
   chrm_wl_int fscale;
 
-  struct chrm_xdg_surface        *xdg_surface;
-  struct chrm_zwlr_layer_surface *wlr_layer_surface;
-  struct chrm_wp_viewport        *viewport;
-  struct chrm_wl_subsurface      *subsurface;
+  struct chrm_xdg_surface                     *xdg_surface;
+  struct chrm_zwlr_layer_surface              *zwlr_layer_surface;
+  struct chrm_wp_viewport                     *wp_viewport;
+  struct chrm_wl_subsurface                   *wl_subsurface;
+  struct chrm_wp_linux_drm_syncobj_surface_v1 *wp_linux_drm_syncobj_surface_v1;
+
   chrm_list *children;
 
   struct chrm_callback *frame_cb;
@@ -142,6 +145,10 @@ struct chrm_wl_data_device {
 
 struct chrm_wl_pointer {
   CHRM_WL_BASE;
+
+  chrm_wl_uint serial;
+
+  struct chrm_wl_surface *image;
   struct chrm_wl_object *seat;
 };
 
