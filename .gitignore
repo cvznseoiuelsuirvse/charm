@@ -1,6 +1,7 @@
 .venv/
 .cache/
 build/
+tests/
 wayland/proto/
 *.sh
 *.log*
