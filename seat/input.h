@@ -22,7 +22,6 @@ enum chrm_input_mouse_axis_source {
 
 struct chrm_input_mouse_event {
 	struct libinput_event_pointer *libinput_event;
-	double x, y;
   int abs;
 
 	uint32_t button;

@@ -61,8 +61,8 @@ static int connection_read(struct chrm_wl_connection *conn, uint8_t *buffer,
 
   struct cmsghdr *cmsghdr;
   ssize_t received = recvmsg(conn->client_fd, &m, 0);
-  if (received < 0 && (errno == EAGAIN || errno == EINTR)) return 0;   /* nothing to do */
-  if (received <= 0) return DISPATCH_CLIENT_ERR;                        /* EOF or real error */
+  if (received < 0 && (errno == EAGAIN || errno == EINTR)) return 0;
+  if (received <= 0) return DISPATCH_CLIENT_ERR;                   
 
   for (cmsghdr = CMSG_FIRSTHDR(&m); 
        cmsghdr != NULL;
@@ -79,10 +79,10 @@ static int connection_read(struct chrm_wl_connection *conn, uint8_t *buffer,
   return received;
 }
 
-void chrm_wl_connection_callback_done(struct chrm_wl_connection *conn, chrm_wl_object_id id) {
-    wl_callback_done(conn, id, chrm_wl_serial());
-    chrm_wl_object_del(conn, id);
-}
+// void chrm_wl_connection_callback_done(struct chrm_wl_connection *conn, chrm_wl_object_id id) {
+//     wl_callback_done(conn, id, chrm_wl_serial());
+//     chrm_wl_object_del(conn, id);
+// }
 
 int chrm_wl_connection_flush(struct chrm_wl_connection *conn) {
   int bytes_sent;
@@ -122,7 +122,7 @@ int chrm_wl_connection_flush(struct chrm_wl_connection *conn) {
 
     size_t remaining = conn->buffer_size - bytes_sent;
     if (remaining) {
-      memmove(conn->buffer, conn->buffer + conn->buffer_size, remaining);
+      memmove(conn->buffer, conn->buffer + bytes_sent, remaining);
     }
     conn->buffer_size = remaining;
 
@@ -210,7 +210,7 @@ int chrm_wl_connection_post(struct chrm_wl_connection *conn, struct chrm_wl_mess
   if (conn->buffer_size + offset >= sizeof(conn->buffer)) {
     chrm_log(CHRM_LOG_INFO, "not enough space in the connection buffer. flusing connection");
     chrm_wl_connection_flush(conn);
-  } else if (conn->send_fd_n + 1 >= sizeof(conn->send_fds)) {
+  } else if (conn->send_fd_n + 1 >= LENGTH(conn->send_fds)) {
     chrm_log(CHRM_LOG_INFO, "not enough space for new FDs to send. flusing connection");
     chrm_wl_connection_flush(conn);
   }
@@ -239,8 +239,11 @@ static int handle_request(struct chrm_wl_connection *conn,
     chrm_list_for_each(iface->cb, cb) {
       void **handlers = cb->listeners;
       handler = handlers[op];
-      if (handler) status = handler(conn, args, cb->userdata);
-      *handlers_called |= USER_HANDLER_D;
+      if (handler) {
+        status = handler(conn, args, cb->userdata);
+        *handlers_called |= USER_HANDLER_D;
+      }
+
       if (status) goto out;
     }
   }
@@ -256,8 +259,11 @@ static int handle_request(struct chrm_wl_connection *conn,
     chrm_list_for_each(iface->cb, cb) {
       void **handlers = cb->listeners;
       handler = handlers[op];
-      if (handler) status = handler(conn, args, cb->userdata);
-      *handlers_called |= USER_HANDLER;
+      if (handler) {
+        status = handler(conn, args, cb->userdata);
+        *handlers_called |= USER_HANDLER;
+      }
+
       if (status) goto out;
     }
   }
@@ -421,8 +427,10 @@ iter_end:
       goto out;
   }
 
-  for (size_t i = 0; i < n_sync_requests; i++)
-    chrm_wl_connection_callback_done(conn, sync_requests[i]);
+  for (size_t i = 0; i < n_sync_requests; i++) {
+    wl_callback_done(conn, sync_requests[i], chrm_wl_serial());
+    chrm_wl_object_del(conn, sync_requests[i]);
+  }
 
 out:
   return ret;

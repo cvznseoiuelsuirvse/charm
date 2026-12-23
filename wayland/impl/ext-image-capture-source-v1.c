@@ -9,8 +9,7 @@ int ext_output_image_capture_source_manager_v1_create_source(struct chrm_wl_conn
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
 
   chrm_wl_new_id capture_source_id = args[1].n;
-  struct chrm_wl_object *_capture_source;
-  CHRM_WL_CHECK_IF_NOT_REGISTERED(capture_source_id, _capture_source);
+  CHRM_WL_CHECK_IF_NOT_REGISTERED(capture_source_id);
 
   struct chrm_wl_object *wl_output;
   CHRM_WL_CHECK_IF_REGISTERED(args[2].o, wl_output);

@@ -5,16 +5,16 @@
 #include "util/log.h"
 #include "util/helpers.h"
 
-struct chrm_seat {
-  const struct chrm_seat_impl *impl;
+struct chrm_session_seat {
+  const struct chrm_session_seat_impl *impl;
   void *backend;
 };
 
-extern const struct chrm_seat_impl diazepam_impl;
-extern const struct chrm_seat_impl libseat_impl;
+extern const struct chrm_session_seat_impl diazepam_impl;
+extern const struct chrm_session_seat_impl libseat_impl;
 
-struct chrm_seat *chrm_seat_open(struct chrm_seat_listener *listener, void *listener_data) {
-  struct chrm_seat *seat = calloc(1, sizeof(*seat));
+struct chrm_session_seat *chrm_session_seat_open(struct chrm_session_seat_listener *listener, void *listener_data) {
+  struct chrm_session_seat *seat = calloc(1, sizeof(*seat));
   if (!seat) {
     chrm_log(CHRM_LOG_ERROR, "calloc failed");
     return NULL;
@@ -48,27 +48,27 @@ error:
   return NULL;
 }
 
-void chrm_seat_close(struct chrm_seat *seat) {
+void chrm_session_seat_close(struct chrm_session_seat *seat) {
   seat->impl->close(seat->backend);
   free(seat);
 }
 
-int chrm_seat_dispatch(struct chrm_seat *seat) {
+int chrm_session_seat_dispatch(struct chrm_session_seat *seat) {
   return seat->impl->dispatch(seat->backend);
 }
 
-int chrm_seat_open_device(struct chrm_seat *seat, const char *path, int *fd) {
+int chrm_session_seat_open_device(struct chrm_session_seat *seat, const char *path, int *fd) {
   return seat->impl->open_device(seat->backend, path, fd);
 }
 
-int chrm_seat_close_device(struct chrm_seat *seat, int id) {
+int chrm_session_seat_close_device(struct chrm_session_seat *seat, int id) {
   return seat->impl->close_device(seat->backend, id);
 }
 
-int chrm_seat_get_fd(struct chrm_seat *seat) {
+int chrm_session_seat_get_fd(struct chrm_session_seat *seat) {
   return seat->impl->get_fd(seat->backend);
 }
 
-int chrm_seat_switch_vt(struct chrm_seat *seat, int vt) {
+int chrm_session_seat_switch_vt(struct chrm_session_seat *seat, int vt) {
   return seat->impl->switch_vt(seat->backend, vt);
 }

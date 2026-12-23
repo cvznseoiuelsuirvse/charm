@@ -8,8 +8,7 @@ int wp_fractional_scale_manager_v1_get_fractional_scale(struct chrm_wl_connectio
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
 
   chrm_wl_new_id wp_fractional_scale_id = args[1].n;
-  struct chrm_wl_object *wp_fractional_scale;
-  CHRM_WL_CHECK_IF_NOT_REGISTERED(wp_fractional_scale_id, wp_fractional_scale);
+  CHRM_WL_CHECK_IF_NOT_REGISTERED(wp_fractional_scale_id);
 
   chrm_wl_object_id wl_surface_id = args[2].o;
   struct chrm_wl_object *wl_surface;

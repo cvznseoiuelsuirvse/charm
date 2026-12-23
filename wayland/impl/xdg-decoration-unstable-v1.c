@@ -6,9 +6,8 @@ int zxdg_decoration_manager_v1_get_toplevel_decoration(struct chrm_wl_connection
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
 
   chrm_wl_object_id new_id = args[1].n;
-  struct chrm_wl_object *toplevel_dec;
   struct chrm_wl_object *toplevel;
-  CHRM_WL_CHECK_IF_NOT_REGISTERED(new_id, toplevel_dec);
+  CHRM_WL_CHECK_IF_NOT_REGISTERED(new_id);
   CHRM_WL_CHECK_IF_REGISTERED(args[2].o, toplevel);
 
   chrm_ref(toplevel->data);

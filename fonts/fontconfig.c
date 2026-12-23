@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <dirent.h>
 #include <libgen.h>
+#include <assert.h>
 
 #include "fonts/xml-parser.h"
 #include "fonts/fontconfig.h"
@@ -41,7 +42,7 @@ static void get_fc_filepath(char *out, size_t out_size) {
 static void xml_handler_start(const char *name, const char **attrs, void *userdata) {
   struct fc_state *state = userdata;
 
-#define set(state, s) (state)->in_##s |= STREQ(name, #s);
+#define set(state, s) (state)->in_##s |= (int)STREQ(name, #s);
   
   set(state, dir);
   set(state, include);
@@ -71,7 +72,7 @@ static void xml_handler_end(const char *name, void *userdata) {
   state->is_xdg &= ~(1 << state->in_include);
 
 out:
-#define unset(state, s) (state)->in_##s &= ~((int)STREQ(name, #s));
+#define unset(state, s) (state)->in_##s &= !STREQ(name, #s);
 
   unset(state, dir);
   unset(state, include);
@@ -175,7 +176,8 @@ static int handle_dir(struct xml_parser *parser, const char *path, struct fc_sta
     if (STREQ(dir->d_name, ".") || STREQ(dir->d_name, "..")) continue;
     
     if (dir->d_type == DT_REG || dir->d_type == DT_LNK) {
-      char fullpath[256];
+      char fullpath[512];
+      assert(strlen(dir->d_name) < 256);
       snprintf(fullpath, sizeof(fullpath), "%s/%s", path, dir->d_name);
 
       size_t len = strlen(dir->d_name);

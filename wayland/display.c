@@ -146,16 +146,13 @@ CHRM_EVENT_CALLBACK client_epoll_callback(struct chrm_event_loop *loop, int fd, 
 
 out:
   switch (ret) {
+    case DISPATCH_PROTO_ERR:
     case DISPATCH_FATAL_ERR:
       chrm_callback_notify_all(display->cb, chrm_wl_display_events, connection_gone, conn);
       chrm_list_remove(&display->connections, conn);
       chrm_wl_connection_free(conn);
       chrm_event_loop_del(loop, res);
       return CHRM_EVENT_ERROR_FATAL;
-
-    case DISPATCH_PROTO_ERR:
-      chrm_wl_error_send(conn);
-      return CHRM_EVENT_OK;
 
     case DISPATCH_CLIENT_ERR:
       chrm_callback_notify_all(display->cb, chrm_wl_display_events, connection_gone, conn);

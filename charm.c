@@ -14,6 +14,7 @@
 #include "wayland/proto/ext-image-copy-capture-v1.h"
 #include "wayland/proto/ext-image-capture-source-v1.h"
 #include "wayland/proto/xdg-output-unstable-v1.h"
+#include "wayland/proto/pointer-constraints-unstable-v1.h"
 
 #include "wayland/display.h"
 #include "wayland/impl/wayland.h"
@@ -22,6 +23,7 @@
 #include "wayland/impl/wlr-layer-shell-unstable-v1.h"
 #include "wayland/impl/ext-image-copy-capture-v1.h"
 #include "wayland/impl/cursor-shape-v1.h"
+#include "wayland/impl/pointer-constraints-unstable-v1.h"
 
 #include "compositor/window.h"
 #include "compositor/seat.h"
@@ -175,16 +177,28 @@ struct {
   struct chrm_output_manager *mgr;
   struct chrm_renderer *renderer;
   struct chrm_scene *scene;
-  struct chrm_seat seat;
+  struct chrm_seat *seat;
 
   struct {
     struct chrm_cursor *cur;
     double x[2];
     double y[2];
     int coords;
-    int is_dragging;
-    int is_hidden;
+
+    int dragging;
+    int hidden;
+
+    int locked;
+    struct chrm_zwp_locked_pointer_v1 *locked_ptr;
+
+    int confined;
+    struct chrm_zwp_confined_pointer_v1 *confined_ptr;
+
     struct chrm_wl_surface *surface;
+
+    int hidden_tags;
+    int confined_tags;
+
   } pointer;
   
   struct {
@@ -212,8 +226,6 @@ struct {
   chrm_list *clients;
   struct client *focused_client;
   int focused_client_idx;
-
-  struct client *kb_focus;
 
   chrm_list *monitors;
   struct monitor *focused_mon;
@@ -248,6 +260,10 @@ struct {
   struct ext_image_copy_capture_manager_v1          ext_image_copy_capture_manager_v1;
   struct ext_image_copy_capture_session_v1          ext_image_copy_capture_session_v1;
   struct ext_output_image_capture_source_manager_v1 ext_output_image_capture_source_manager_v1;
+  struct zwp_pointer_constraints_v1                 zwp_pointer_constraints_v1;
+  struct zwp_locked_pointer_v1                      zwp_locked_pointer_v1;
+  struct zwp_confined_pointer_v1                    zwp_confined_pointer_v1;
+
 } charm = {0};
 
 struct tile_layout {
@@ -268,6 +284,8 @@ void output_commit(struct chrm_output *output);
 void assign_wl_output_to_surface(struct chrm_wl_surface *surface);
 struct chrm_wl_surface *wl_surface_from_node(struct chrm_scene_node *node);
 void set_background(struct monitor *mon, struct chrm_output_mode *mode);
+void cursor_lock(struct chrm_cursor *cur, double x, double y);
+void cursor_unlock(struct chrm_cursor *cur);
 void cursor_move(struct chrm_cursor *cur, double x, double y);
 int count_tiled();
 void calc_tile_layout(struct monitor *mon, struct tile_layout *layout);
@@ -337,6 +355,10 @@ WL_LISTENER(on_zwlr_layer_shell_v1_get_layer_surface);
 WL_LISTENER(on_zwlr_layer_surface_v1_set_size);
 WL_LISTENER(on_zwlr_layer_surface_v1_destroy);
 WL_LISTENER(on_ext_image_copy_capture_manager_v1_create_session);
+WL_LISTENER(on_zwp_pointer_constraints_v1_confine_pointer);
+WL_LISTENER(on_zwp_pointer_constraints_v1_lock_pointer);
+WL_LISTENER(on_zwp_confined_pointer_v1_destroy);
+WL_LISTENER(on_zwp_locked_pointer_v1_destroy);
 
 void bar_destroy();
 void bar_set_title(const char *title);
@@ -426,6 +448,21 @@ void set_background(struct monitor *mon, struct chrm_output_mode *mode) {
 
   background->layer = CHRM_SCENE_LAYER_BACKGROUND;
   chrm_scene_add_rect(charm.scene, background);
+}
+
+void cursor_lock(struct chrm_cursor *cur, double x, double y) {
+  charm.pointer.locked = 1;
+  charm.pointer.hidden = 1;
+  chrm_cursor_hide(cur);
+  cursor_move(cur, x, y);
+  zwp_locked_pointer_v1_locked(charm.pointer.locked_ptr->obj->conn, charm.pointer.locked_ptr->obj->id);
+}
+
+void cursor_unlock(struct chrm_cursor *cur) {
+  charm.pointer.locked = 0;
+  charm.pointer.hidden = 0;
+  chrm_cursor_set_shape(cur, cur->shape);
+  zwp_locked_pointer_v1_unlocked(charm.pointer.locked_ptr->obj->conn, charm.pointer.locked_ptr->obj->id);
 }
 
 void cursor_move(struct chrm_cursor *cur, double x, double y) {
@@ -748,13 +785,7 @@ void client_map(struct client *client, struct chrm_wl_surface *surface) {
 
       chrm_wl_enum ki = layer_surface->active.keyboard_interactivity;
       if (ki == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE) {
-        // if (charm.kb_focus) {
-        //   struct chrm_wl_surface *surface = wl_surface_from_node(charm.kb_focus->node);
-        //   chrm_surface_leave_keyboard(surface);
-        // }
-        charm.kb_focus = client_from_surface(layer_surface->surface, NULL);
-        assert(charm.kb_focus);
-        chrm_seat_keyboard_focus(&charm.seat, layer_surface->surface);
+        chrm_seat_keyboard_focus(charm.seat, layer_surface->surface);
       }
     }
   }
@@ -774,7 +805,6 @@ void client_unmap(struct client *client, struct chrm_wl_surface *surface) {
   if (client == charm.focused_client) {
     charm.focused_client = NULL;
     struct client *prev = tag_select_client(-1);
-    chrm_log_value(prev, "%p");
 
     if (prev) {
       client_change_focus(prev, pointer_x, pointer_y);
@@ -782,9 +812,7 @@ void client_unmap(struct client *client, struct chrm_wl_surface *surface) {
       bar_clear_title();
     }
 
-  } else if (client == charm.kb_focus) { 
-    charm.kb_focus = NULL; 
-
+  } if (charm.seat->keyboard_focus == surface) {
     if (charm.focused_client)
       chrm_window_focus(charm.focused_client->node->data, pointer_x, pointer_y);
   }
@@ -794,7 +822,7 @@ void client_unmap(struct client *client, struct chrm_wl_surface *surface) {
   if (is_client(client, CHRM_SCENE_NODE_WINDOW))
     client_border_set_visibility(client, 0);
 
-  surface->output = NULL;
+  if (surface) surface->output = NULL;
 }
 
 void client_unfocus(struct client *client) {
@@ -811,8 +839,21 @@ void client_unfocus(struct client *client) {
     chrm_window_unfocus(client->node->data);
     client_border_set_color(charm.focused_client, border_inactive);
   } else {
-    chrm_seat_pointer_focus(&charm.seat, NULL, 0, 0);
-    chrm_seat_keyboard_focus(&charm.seat, NULL);
+    chrm_seat_pointer_focus(charm.seat, NULL, 0, 0);
+    chrm_seat_keyboard_focus(charm.seat, NULL);
+  }
+
+  if (charm.pointer.confined_ptr && client->conn == charm.pointer.confined_ptr->obj->conn) {
+    zwp_confined_pointer_v1_unconfined(client->conn, charm.pointer.confined_ptr->obj->id);
+    if (charm.pointer.confined_ptr->lifeteime == ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_ONESHOT)
+      charm.pointer.confined_ptr = NULL;
+  }
+
+  if (charm.pointer.locked_ptr && client->conn == charm.pointer.locked_ptr->obj->conn) {
+    cursor_unlock(charm.pointer.cur);
+
+    if (charm.pointer.locked_ptr->lifeteime == ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_ONESHOT)
+      charm.pointer.locked_ptr = NULL;
   }
 
   charm.focused_client = NULL;
@@ -849,10 +890,9 @@ void client_focus(struct client *client, double hotspot_x, double hotspot_y) {
     chrm_window_focus(window, hotspot_x, hotspot_y);
   } else {
     struct chrm_wl_surface *surface = wl_surface_from_node(client->node);
-    chrm_seat_pointer_focus(&charm.seat, surface, hotspot_x, hotspot_y);
-    chrm_seat_keyboard_focus(&charm.seat, surface);
+    chrm_seat_pointer_focus(charm.seat, surface, hotspot_x, hotspot_y);
+    chrm_seat_keyboard_focus(charm.seat, surface);
   }
-
 
   charm.focused_client = client;
 }
@@ -869,7 +909,7 @@ void client_pointer_move(struct client *client, double hotspot_x, double hotspot
     chrm_window_pointer_move(client->node->data, hotspot_x, hotspot_y);
   } else if (is_client(client, CHRM_SCENE_NODE_SURFACE)) {
     struct chrm_scene_surface *surf = client->node->data;
-    chrm_seat_pointer_focus(&charm.seat, surf->surface, hotspot_x, hotspot_y);
+    chrm_seat_pointer_focus(charm.seat, surf->surface, hotspot_x, hotspot_y);
   }
 }
 
@@ -1032,23 +1072,88 @@ void on_mouse_movement(struct chrm_input_mouse_event *event, void *userdata) {
   uint32_t height = mode->height;
 
   double new_x, new_y;
-  if (!event->abs) {
-    new_x = event->x + pointer_x;
-    new_y = event->y + pointer_y;
-  } else {
+  double rel_x, rel_y;
+  double rel_x_unaccel, rel_y_unaccel;
+
+  if (event->abs) {
     new_x = libinput_event_pointer_get_absolute_x_transformed(event->libinput_event, width);
     new_y = libinput_event_pointer_get_absolute_y_transformed(event->libinput_event, height);
+
+    rel_x = rel_x_unaccel = new_x - pointer_x;
+    rel_y = rel_y_unaccel = new_y - pointer_y;
+
+  } else {
+    rel_x = libinput_event_pointer_get_dx(event->libinput_event);
+    rel_y = libinput_event_pointer_get_dy(event->libinput_event);
+
+    rel_x_unaccel = libinput_event_pointer_get_dx_unaccelerated(event->libinput_event);
+    rel_y_unaccel = libinput_event_pointer_get_dy_unaccelerated(event->libinput_event);
+
+    new_x = rel_x + pointer_x;
+    new_y = rel_y + pointer_y;
+
   }
 
-  new_x = CLAMP(new_x, 0, mode->width);
-  new_y = CLAMP(new_y, 0, mode->height);
+  chrm_log(CHRM_LOG_DEBUG, "rel x=%f y=%f unaccel x=%f y=%f", rel_x, rel_y, rel_x_unaccel, rel_y_unaccel);
+  chrm_seat_pointer_relative_motion(charm.seat, rel_x, rel_y, rel_x_unaccel, rel_y_unaccel);
+
+  chrm_log_value(charm.pointer.locked, "%d");
+  chrm_log_value(charm.pointer.confined, "%d");
+  chrm_log_value(charm.pointer.hidden, "%d");
+
+  if (charm.pointer.locked) return;
+
+  struct chrm_zwp_confined_pointer_v1 *confined_ptr = charm.pointer.confined_ptr;
+  struct chrm_zwp_locked_pointer_v1 *locked_ptr = charm.pointer.locked_ptr;
+
+  struct chrm_wl_region_rect confine_rect = {
+    .x = 0, 
+    .y = 0, 
+    .width = mode->width, 
+    .height = mode->height
+  };
+
+  if (confined_ptr) {
+    confine_rect.x = charm.pointer.confined_ptr->active.region.x;
+    confine_rect.y = charm.pointer.confined_ptr->active.region.y;
+    confine_rect.width = charm.pointer.confined_ptr->active.region.width;
+    confine_rect.height = charm.pointer.confined_ptr->active.region.height;
+
+    if (!charm.pointer.confined &&
+        CURSOR_INSIDE(new_x, new_y, confine_rect.x, confine_rect.y,
+                      confine_rect.width, confine_rect.height)) {
+      charm.pointer.confined = 1;
+      zwp_confined_pointer_v1_confined(confined_ptr->obj->conn, confined_ptr->obj->id);
+    }
+  }
+
+  chrm_log(CHRM_LOG_DEBUG, "BEFORE : x=%f y=%f", new_x, new_y);
+
+  new_x = CLAMP(new_x, confine_rect.x, confine_rect.x + confine_rect.width);
+  new_y = CLAMP(new_y, confine_rect.y, confine_rect.y + confine_rect.height);
+
+  chrm_log(CHRM_LOG_DEBUG, "AFTER  : x=%f y=%f", new_x, new_y);
+
+  if (locked_ptr && !charm.pointer.locked) {
+    struct chrm_wl_region_rect *lock_rect = &charm.pointer.locked_ptr->active.region;
+    chrm_log(CHRM_LOG_DEBUG, "LOCKED : x=%d y=%d w=%d h=%d", lock_rect->x,
+             lock_rect->y, lock_rect->width, lock_rect->height);
+
+    if (CURSOR_INSIDE(new_x, new_y, lock_rect->x, lock_rect->y,
+                                  lock_rect->width, lock_rect->height)) {
+      cursor_lock(charm.pointer.cur,
+                  chrm_wl_fixed_to_double(locked_ptr->active.hint_x),
+                  chrm_wl_fixed_to_double(locked_ptr->active.hint_y));
+      return;
+    }
+  }
 
   double hot_x = new_x + cur->frame->hot_x;
   double hot_y = new_y + cur->frame->hot_y;
 
   cursor_move(cur, new_x, new_y);
 
-  if (charm.pointer.is_dragging || !charm.focused_client) return;
+  if (charm.pointer.dragging || !charm.focused_client) return;
 
   if (charm.dnd.icon_node) {
     charm.dnd.icon.x = hot_x;
@@ -1103,7 +1208,7 @@ void on_mouse_movement(struct chrm_input_mouse_event *event, void *userdata) {
 void on_mouse_scroll(struct chrm_input_mouse_event *event, void *userdata) {
   if (!charm.focused_client) return;
   chrm_seat_pointer_scroll(
-      &charm.seat, event->axis, event->axis120,
+      charm.seat, event->axis, event->axis120,
       (enum wl_pointer_axis_source_enum)event->axis_source,
       WL_POINTER_AXIS_VERTICAL_SCROLL, event->axis_discrete);
 }
@@ -1128,17 +1233,11 @@ void on_mouse_button(struct chrm_input_mouse_event *event, void *userdata) {
   }
 
   if (charm.focused_client)
-    chrm_seat_pointer_button(&charm.seat, event->button, event->is_pressed);
+    chrm_seat_pointer_button(charm.seat, event->button, event->is_pressed);
 }
 
 void on_keyboard_key(struct chrm_input_keyboard_event *event, void *userdata) {
-  struct chrm_wl_connection *conn = NULL;
-  if (charm.focused_client) conn = charm.focused_client->conn;
-  if (charm.kb_focus)       conn = charm.kb_focus->conn;
-
-  if (!conn) return;
-
-  chrm_seat_keyboard_key(&charm.seat, event->key, event->pressed,
+  chrm_seat_keyboard_key(charm.seat, event->key, event->pressed,
                         event->mods_depressed, event->mods_latched,
                         event->mods_locked, event->group, event->changed);
 }
@@ -1249,16 +1348,12 @@ int on_wl_surface_commit(struct chrm_wl_connection *conn, chrm_wl_args args, voi
   }
 
   if (surface == charm.pointer.surface) {
-    chrm_log(CHRM_LOG_DEBUG, 
-        "is_hidden=%d active=%p",
-        charm.pointer.is_hidden, surface->active.buffer);
-
-    if (surface->active.buffer && charm.pointer.is_hidden) {
+    if (surface->active.buffer && charm.pointer.hidden) {
       chrm_cursor_set_shape(charm.pointer.cur, charm.pointer.cur->shape);
-      charm.pointer.is_hidden = 0;
-    } else if (!charm.pointer.is_hidden) {
+      charm.pointer.hidden = 0;
+    } else if (!charm.pointer.hidden) {
       chrm_cursor_hide(charm.pointer.cur);
-      charm.pointer.is_hidden = 1;
+      charm.pointer.hidden = 1;
     }
   }
 
@@ -1275,9 +1370,9 @@ int on_wl_surface_destroy(struct chrm_wl_connection *conn, chrm_wl_args args, vo
 
   if (client && client->mapped) client_unmap(client, surface);
   if (surface == charm.pointer.surface) {
-    if (charm.pointer.is_hidden) {
+    if (charm.pointer.hidden) {
       chrm_cursor_set_shape(charm.pointer.cur, charm.pointer.cur->shape);
-      charm.pointer.is_hidden = 0;
+      charm.pointer.hidden = 0;
     }
     charm.pointer.surface = NULL;
   }
@@ -1303,10 +1398,10 @@ int on_wl_pointer_set_cursor(struct chrm_wl_connection *conn, chrm_wl_args args,
 
   // if (!image || !image->active.buffer) {
   //   chrm_cursor_hide(charm.pointer.cur);
-  //   charm.pointer.is_hidden = 1;
-  // } else if (charm.pointer.is_hidden) {
+  //   charm.pointer.hidden = 1;
+  // } else if (charm.pointer.hidden) {
   //   chrm_cursor_set_shape(charm.pointer.cur, charm.pointer.cur->shape);
-  //   charm.pointer.is_hidden = 0;
+  //   charm.pointer.hidden = 0;
   // }
 
   return 0;
@@ -1316,7 +1411,7 @@ int on_xdg_surface_get_toplevel(struct chrm_wl_connection *conn, chrm_wl_args ar
   struct chrm_xdg_surface *surface = chrm_wl_self(conn, args)->data;
   struct client *client = client_new(conn);
 
-  struct chrm_window *window = chrm_window_new(&charm.seat, surface);
+  struct chrm_window *window = chrm_window_new(charm.seat, surface);
   window->states = (1 << XDG_TOPLEVEL_STATE_TILED_TOP)       |
                    (1 << XDG_TOPLEVEL_STATE_TILED_RIGHT)     |
                    (1 << XDG_TOPLEVEL_STATE_TILED_BOTTOM)    |
@@ -1631,9 +1726,9 @@ int on_wp_cursor_shape_device_v1_set_shape(struct chrm_wl_connection *conn, chrm
   struct chrm_wp_cursor_shape_device_v1 *shape_dev = chrm_wl_self(conn, args)->data;
   chrm_wl_uint serial = args[1].u;
   
-  if (serial == shape_dev->pointer->serial) {
+  if (serial == shape_dev->wl_pointer->serial) {
     chrm_cursor_set_shape(charm.pointer.cur, (enum chrm_cursor_shape)shape_dev->shape);
-    charm.pointer.is_hidden = 0;
+    charm.pointer.hidden = 0;
   }
 
   return 0;
@@ -1757,6 +1852,31 @@ send:
   return 0;
 }
 
+int on_zwp_pointer_constraints_v1_confine_pointer(struct chrm_wl_connection *conn, chrm_wl_args args, void *userdata) {
+  charm.pointer.confined_ptr = chrm_wl_object_get(conn, args[1].n)->data;
+  return 0;
+}
+
+int on_zwp_pointer_constraints_v1_lock_pointer(struct chrm_wl_connection *conn, chrm_wl_args args, void *userdata) {
+  charm.pointer.locked_ptr = chrm_wl_object_get(conn, args[1].n)->data;
+  return 0;
+}
+
+int on_zwp_confined_pointer_v1_destroy(struct chrm_wl_connection *conn, chrm_wl_args args, void *userdata) {
+  struct chrm_wl_object *self = chrm_wl_self(conn, args);
+  if (charm.pointer.confined_ptr == self->data)
+    charm.pointer.confined_ptr = NULL;
+  return 0;
+}
+
+int on_zwp_locked_pointer_v1_destroy(struct chrm_wl_connection *conn, chrm_wl_args args, void *userdata) {
+  struct chrm_wl_object *self = chrm_wl_self(conn, args);
+  if (charm.pointer.locked_ptr == self->data) {
+    cursor_unlock(charm.pointer.cur);
+    charm.pointer.locked_ptr = NULL;
+  }
+  return 0;
+}
 
 void quit(bind_args *args) {
   chrm_event_loop_stop(charm.loop);
@@ -1882,7 +2002,7 @@ void change_gap(bind_args *args) {
 }
 
 void switch_vt(bind_args *args) {
-  chrm_seat_switch_vt(charm.session->seat, args->i);
+  chrm_session_seat_switch_vt(charm.session->seat, args->i);
 }
 
 void window_move(int done, bind_args *args) {
@@ -1893,7 +2013,7 @@ void window_move(int done, bind_args *args) {
   struct client *client = charm.focused_client;
   struct chrm_window *window = client->node->data;
 
-  if (!charm.pointer.is_dragging)
+  if (!charm.pointer.dragging)
     client_raise(client);
 
   if (!(client->state & CLIENT_FLOAT))
@@ -1910,13 +2030,13 @@ void window_move(int done, bind_args *args) {
   window->x+=dist_x;
   window->y+=dist_y;
 
-  if (!charm.pointer.is_dragging && !done) {
+  if (!charm.pointer.dragging && !done) {
     chrm_cursor_set_shape(charm.pointer.cur, CHRM_CURSOR_GRAB);
   } else if (done) {
     chrm_cursor_set_shape(charm.pointer.cur, CHRM_CURSOR_DEFAULT);
   }
 
-  charm.pointer.is_dragging = !done;
+  charm.pointer.dragging = !done;
 
   chrm_scene_node_move(client->node, dist_x, dist_y);
   client_border_sync(client);
@@ -1931,7 +2051,7 @@ void window_resize(int done, bind_args *args) {
   struct client *client = charm.focused_client;
   struct chrm_window *window = client->node->data;
 
-  if (!charm.pointer.is_dragging)
+  if (!charm.pointer.dragging)
     client_raise(client);
 
   if (!(client->state & CLIENT_FLOAT))
@@ -1950,7 +2070,7 @@ void window_resize(int done, bind_args *args) {
 
   chrm_log(CHRM_LOG_DEBUG, "resize debug: window->width=%d window->height=%d", window->width, window->height);
 
-  if (!charm.pointer.is_dragging && !done) {
+  if (!charm.pointer.dragging && !done) {
     chrm_cursor_set_shape(charm.pointer.cur, CHRM_CURSOR_NWSE_RESIZE);
   } else if (done) {
     chrm_cursor_set_shape(charm.pointer.cur, CHRM_CURSOR_DEFAULT);
@@ -1959,7 +2079,7 @@ void window_resize(int done, bind_args *args) {
   client_border_sync(client);
   if (!client->resize_configure) chrm_window_activate(window);
 
-  charm.pointer.is_dragging = !done;
+  charm.pointer.dragging = !done;
 }
 
 
@@ -2405,6 +2525,7 @@ void cleanup(int err) {
   //   chrm_list_destroy(charm.clients);
   // }
 
+  if (charm.seat)     chrm_seat_free(charm.seat);
   if (charm.scene)    chrm_scene_free(charm.scene);
   if (charm.mgr)      chrm_output_manager_free(charm.mgr);
   if (charm.session)  chrm_session_free(charm.session);
@@ -2453,7 +2574,9 @@ int main() {
   check_init(scene, ret, out);
   charm.scene = scene;
 
-  chrm_seat_init(&charm.seat);
+  struct chrm_seat *seat = chrm_seat_init();
+  check_init(seat, ret, out);
+  charm.seat = seat;
 
   charm.clients = chrm_list_new();
   charm.monitors = chrm_list_new();
@@ -2637,6 +2760,16 @@ mode_iter_end:
   charm.ext_image_copy_capture_manager_v1.create_session = on_ext_image_copy_capture_manager_v1_create_session;
   ext_image_copy_capture_manager_v1_listen(&charm.ext_image_copy_capture_manager_v1, NULL);
 
+  charm.zwp_pointer_constraints_v1.confine_pointer = on_zwp_pointer_constraints_v1_confine_pointer;
+  charm.zwp_pointer_constraints_v1.lock_pointer = on_zwp_pointer_constraints_v1_lock_pointer;
+  zwp_pointer_constraints_v1_listen(&charm.zwp_pointer_constraints_v1, NULL);
+
+  charm.zwp_confined_pointer_v1.destroy = on_zwp_confined_pointer_v1_destroy;
+  zwp_confined_pointer_v1_listen(&charm.zwp_confined_pointer_v1, NULL);
+
+  charm.zwp_locked_pointer_v1.destroy = on_zwp_locked_pointer_v1_destroy;
+  zwp_locked_pointer_v1_listen(&charm.zwp_locked_pointer_v1, NULL);
+
   chrm_wl_interface_support("wl_data_device_manager", NULL, NULL);
 
   chrm_wl_interface_support("zxdg_decoration_manager_v1", NULL, NULL);
@@ -2653,7 +2786,7 @@ mode_iter_end:
   chrm_wl_interface_support("zwlr_layer_shell_v1", NULL, NULL);
 
   chrm_wl_interface_support("zwp_pointer_constraints_v1", NULL, NULL);
-
+  chrm_wl_interface_support("zwp_relative_pointer_manager_v1", NULL, NULL);
 
   for (size_t i = 0; i < LENGTH(autostart); i++) {
     charm.pids[i] = spawn_proc(autostart[i]);;

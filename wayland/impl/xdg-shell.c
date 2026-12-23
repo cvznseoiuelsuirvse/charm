@@ -118,8 +118,7 @@ int xdg_wm_base_get_xdg_surface(struct chrm_wl_connection *conn, union chrm_wl_a
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
 
   chrm_wl_new_id xdg_surface_id = args[1].n;
-  struct chrm_wl_object *xdg_surface_o;
-  CHRM_WL_CHECK_IF_NOT_REGISTERED(xdg_surface_id, xdg_surface_o);
+  CHRM_WL_CHECK_IF_NOT_REGISTERED(xdg_surface_id);
 
   chrm_wl_object_id wl_surface_id = args[2].o;
   struct chrm_wl_object *wl_surface_o;
@@ -218,8 +217,7 @@ int xdg_surface_get_toplevel(struct chrm_wl_connection *conn, union chrm_wl_arg 
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
 
   chrm_wl_new_id xdg_toplevel_id = args[1].n;
-  struct chrm_wl_object *xdg_toplevel;
-  CHRM_WL_CHECK_IF_NOT_REGISTERED(xdg_toplevel_id, xdg_toplevel);
+  CHRM_WL_CHECK_IF_NOT_REGISTERED(xdg_toplevel_id);
 
   struct chrm_xdg_surface *xdg_surface = self->data;
   if (xdg_surface->surface->role)
@@ -336,8 +334,7 @@ int xdg_toplevel_destroy(struct chrm_wl_connection *conn, union chrm_wl_arg *arg
 
 int xdg_wm_base_create_positioner(struct chrm_wl_connection *conn, union chrm_wl_arg *args) {
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
-  struct chrm_wl_object *positioner;
-  CHRM_WL_CHECK_IF_NOT_REGISTERED(args[1].n, positioner);
+  CHRM_WL_CHECK_IF_NOT_REGISTERED(args[1].n);
 
   struct chrm_xdg_positioner *p = chrm_malloc(sizeof(*p));
   if (!p) {
@@ -396,11 +393,10 @@ int xdg_surface_get_popup(struct chrm_wl_connection *conn, union chrm_wl_arg *ar
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
   chrm_wl_new_id xdg_popup_id = args[1].n;
 
-  struct chrm_wl_object *popup;
   struct chrm_wl_object *parent_surface;
   struct chrm_wl_object *positioner;
 
-  CHRM_WL_CHECK_IF_NOT_REGISTERED(xdg_popup_id, popup);
+  CHRM_WL_CHECK_IF_NOT_REGISTERED(xdg_popup_id);
   CHRM_WL_CHECK_IF_REGISTERED(args[2].o, parent_surface);
   CHRM_WL_CHECK_IF_REGISTERED(args[3].o, positioner);
 

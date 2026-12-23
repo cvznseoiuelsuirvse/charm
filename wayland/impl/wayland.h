@@ -22,6 +22,9 @@ enum chrm_wl_surface_state_commited {
   CHRM_WL_SURFACE_STATE_BUFFER    = 1 << 3,
   CHRM_WL_SURFACE_STATE_SCALE     = 1 << 4,
   CHRM_WL_SURFACE_STATE_TRANSFORM = 1 << 5,
+  CHRM_WL_SURFACE_STATE_OFFSET    = 1 << 6,
+  CHRM_WL_SURFACE_STATE_FRAME     = 1 << 7,
+  CHRM_WL_SURFACE_STATE_FEEDBACK  = 1 << 8,
 };
 
 struct chrm_wl_region_rect {
@@ -58,13 +61,18 @@ struct chrm_wl_buffer {
 struct chrm_wl_surface_state {
   uint32_t commited;
 
+  chrm_wl_int off_x, off_y;
   chrm_wl_int scale;
   enum wl_output_transform_enum transform;
 
   chrm_list *damage;
   struct chrm_wl_region_rect input[MAX_REGION_RECTS], opaque[MAX_REGION_RECTS];
-  size_t input_count, opaque_count;
-  struct chrm_wl_buffer   *buffer;
+  size_t                     input_count,             opaque_count;
+
+  struct chrm_wl_buffer *buffer;
+
+  chrm_list *frames;
+  chrm_list *feedbacks;
 };
 
 struct chrm_wl_surface {
@@ -72,14 +80,10 @@ struct chrm_wl_surface {
 
   int mapped;
 
+  uint32_t width, height;
+
   struct chrm_wl_surface_state pending, active;
   struct chrm_wl_buffer *prev_buffer;
-
-  chrm_wl_object_id frames[8];
-  size_t frames_n;
-
-  chrm_wl_object_id feedbacks[8];
-  size_t feedbacks_n;
 
 	enum chrm_wl_surface_roles role;
   chrm_wl_int fscale;
@@ -89,6 +93,8 @@ struct chrm_wl_surface {
   struct chrm_wp_viewport                     *wp_viewport;
   struct chrm_wl_subsurface                   *wl_subsurface;
   struct chrm_wp_linux_drm_syncobj_surface_v1 *wp_linux_drm_syncobj_surface_v1;
+  struct chrm_zwp_confined_pointer_v1         *zwp_confined_pointer_v1;
+  struct chrm_zwp_locked_pointer_v1           *zwp_locked_pointer_v1;
 
   chrm_list *children;
 
@@ -150,6 +156,12 @@ struct chrm_wl_pointer {
 
   struct chrm_wl_surface *image;
   struct chrm_wl_object *seat;
+  
+  struct chrm_zwp_confined_pointer_v1   *zwp_confined_pointer_v1;
+  struct chrm_zwp_locked_pointer_v1     *zwp_locked_pointer_v1;
+  struct chrm_wp_cursor_shape_device_v1 *wp_cursor_shape_device_v1;
+
+  struct chrm_wl_object *zwp_relative_pointer_v1;
 };
 
 #endif

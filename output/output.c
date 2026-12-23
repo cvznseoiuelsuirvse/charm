@@ -2,8 +2,8 @@
 #include <xf86drm.h>
 #include <xf86drmMode.h>
 #include <unistd.h>
-#include <time.h>
 #include <fcntl.h>
+#include <time.h>
 #include <assert.h>
 
 #include "wayland/display.h"
@@ -110,28 +110,27 @@ static int wp_presentation_presented_on_pageflip(struct chrm_output *output,
   struct chrm_wl_surface *surface = userdata;
   struct chrm_wl_object *wl_surface = surface->obj;
 
-  for (size_t i = 0; i< surface->feedbacks_n; i++) {
+  struct chrm_wl_object *feedback = NULL;
+  chrm_list_for_each(surface->active.feedbacks, feedback) {
     if (surface->wl_output)
-      wp_presentation_feedback_sync_output(wl_surface->conn, surface->feedbacks[i], surface->wl_output);
+      wp_presentation_feedback_sync_output(wl_surface->conn, feedback->id, surface->wl_output);
 
     wp_presentation_feedback_presented(
-        wl_surface->conn, surface->feedbacks[i], 0,
+        wl_surface->conn, feedback->id, 0,
         tv_sec & 0xFFFFFFFF, tv_usec * 1000,
         1000000000LL / output->current_mode->refresh_rate, 0,
         sequence,
         WP_PRESENTATION_FEEDBACK_KIND_HW_CLOCK |
             WP_PRESENTATION_FEEDBACK_KIND_HW_COMPLETION |
             WP_PRESENTATION_FEEDBACK_KIND_VSYNC);
-    chrm_wl_object_del(wl_surface->conn, surface->feedbacks[i]);
+    chrm_wl_object_del(wl_surface->conn, feedback->id);
   }
 
-  if (surface->feedbacks_n)
-    chrm_wl_connection_flush(wl_surface->conn);
-
+  if (feedback) chrm_wl_connection_flush(wl_surface->conn);
 
   chrm_callback_remove(surface->feedback_cb);
-  surface->feedbacks_n = 0;
   surface->feedback_cb = NULL;
+  chrm_list_clear(surface->active.feedbacks);
   return 0;
 }
 
@@ -160,17 +159,17 @@ static int wl_surface_frames_done_on_pageflip(struct chrm_output *output,
   struct chrm_wl_surface *surface = userdata;
   struct chrm_wl_object *wl_surface = surface->obj;
 
-  for (size_t i = 0; i < surface->frames_n; i++) {
-    chrm_wl_connection_callback_done(wl_surface->conn, surface->frames[i]);
+  struct chrm_wl_object *frame = NULL;
+  chrm_list_for_each(surface->active.frames, frame) {
+    wl_callback_done(frame->conn, frame->id, chrm_wl_serial());
+    chrm_wl_object_del(frame->conn, frame->id);
   }
 
-  if (surface->frames_n)
-    chrm_wl_connection_flush(wl_surface->conn);
+  if (frame) chrm_wl_connection_flush(wl_surface->conn);
 
   chrm_callback_remove(surface->frame_cb);
-  surface->frames_n = 0;
   surface->frame_cb = NULL;
-  chrm_log(CHRM_LOG_DEBUG, "surface callback removed");
+  chrm_list_clear(surface->active.frames);
   return 0;
 }
 
@@ -331,8 +330,7 @@ static int swap_buffers(struct chrm_wl_surface *surface, struct chrm_output_mana
     struct chrm_dmabuf *dma = old->dma;
 
     if (dma) {
-      if (dma->release_tl && dma->sampled_pt) {
-        assert(surface->output);
+      if (dma->release_tl && dma->sampled_pt && surface->output) {
 
         if (chrm_drm_sync_object_transfer(
                 surface->output->timeline, dma->sampled_pt,
@@ -355,7 +353,7 @@ static int swap_buffers(struct chrm_wl_surface *surface, struct chrm_output_mana
     chrm_unref(old);
   }
 
-  if (!surface->frame_cb && surface->output && surface->frames_n > 0) {
+  if (!surface->frame_cb && surface->output && surface->active.frames->size > 0) {
     surface->frame_cb = chrm_output_listen(surface->output, &mgr->wl_surface_frames, surface);
   }
 
@@ -397,7 +395,6 @@ static int on_wl_surface_destroy(struct chrm_wl_connection *conn, chrm_wl_args a
   if (surface->frame_cb) {
     chrm_callback_remove(surface->frame_cb);
     surface->frame_cb = NULL;
-    chrm_log(CHRM_LOG_DEBUG, "surface callback removed");
   }
 
   return 0;

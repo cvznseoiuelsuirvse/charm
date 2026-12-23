@@ -10,7 +10,7 @@
 
 struct diazepam_backend {
   int fd;
-  struct chrm_seat_listener *listener;
+  struct chrm_session_seat_listener *listener;
   void *listener_data;
 };
 
@@ -28,7 +28,7 @@ static int server_connect() {
   return fd;
 }
 
-static int seat_open(void **backend, struct chrm_seat_listener *listener, void *listener_data) {
+static int seat_open(void **backend, struct chrm_session_seat_listener *listener, void *listener_data) {
   int fd = server_connect();
   if (fd < 0) return -1;
 
@@ -155,7 +155,7 @@ static int seat_switch_vt(void *backend, int vt) {
   return 0;
 }
 
-const struct chrm_seat_impl diazepam_impl = {
+const struct chrm_session_seat_impl diazepam_impl = {
   .open = seat_open,
   .close = seat_close,
   .open_device = seat_open_device,

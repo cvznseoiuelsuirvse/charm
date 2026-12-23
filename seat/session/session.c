@@ -9,23 +9,23 @@
 #include "util/event_loop.h"
 #include "util/log.h"
 
-static struct chrm_seat_listener seat_listener;
+static struct chrm_session_seat_listener seat_listener;
 
-static void seat_enable_cb(struct chrm_seat *seat, void *userdata) {
+static void seat_enable_cb(struct chrm_session_seat *seat, void *userdata) {
   struct chrm_session *session = userdata;
   session->active = 1;
   if (session->cb.enable) session->cb.enable(session, session->cb.userdata);
 }
 
-static void seat_disable_cb(struct chrm_seat *seat, void *userdata) {
+static void seat_disable_cb(struct chrm_session_seat *seat, void *userdata) {
   struct chrm_session *session = userdata;
   session->active = 0;
   if (session->cb.disable) session->cb.disable(session, session->cb.userdata);
 }
 
 CHRM_EVENT_CALLBACK seat_event_cb(struct chrm_event_loop *loop, int fd, void *userdata) {
-  struct chrm_seat *seat = userdata;
-  if (chrm_seat_dispatch(seat) < 0)
+  struct chrm_session_seat *seat = userdata;
+  if (chrm_session_seat_dispatch(seat) < 0)
     return CHRM_EVENT_ERROR_FATAL;
 
   return CHRM_EVENT_OK;
@@ -60,7 +60,7 @@ static void *on_wl_seat_bind(struct chrm_wl_connection *conn, struct chrm_wl_obj
 }
 
 void chrm_session_device_close(struct chrm_session *backend, struct chrm_session_device *device) {
-  if (chrm_seat_close_device(backend->seat, device->id) < 0) {
+  if (chrm_session_seat_close_device(backend->seat, device->id) < 0) {
     chrm_log(CHRM_LOG_WARNING, "failed to close device: %s", device->path);
 
   } else {
@@ -72,7 +72,7 @@ void chrm_session_device_close(struct chrm_session *backend, struct chrm_session
 struct chrm_session_device *chrm_session_device_open(struct chrm_session *backend, const char *path) {
   int fd;
   int id;
-  if ((id = chrm_seat_open_device(backend->seat, path, &fd)) < 0) {
+  if ((id = chrm_session_seat_open_device(backend->seat, path, &fd)) < 0) {
     chrm_log_errno(CHRM_LOG_ERROR, "failed to open %s", path);
     return NULL;
   }
@@ -89,7 +89,7 @@ struct chrm_session_device *chrm_session_device_open(struct chrm_session *backen
 
 void chrm_session_free(struct chrm_session *backend) {
   if (backend->input)   chrm_input_free(backend->input);
-  if (backend->seat)    chrm_seat_close(backend->seat);
+  if (backend->seat)    chrm_session_seat_close(backend->seat);
   chrm_list_destroy(backend->devices);
 
   free(backend);
@@ -107,11 +107,11 @@ struct chrm_session *chrm_session_init(struct chrm_event_loop *loop, struct chrm
 
   backend->loop = loop;
   backend->devices = chrm_list_new();
-  backend->seat = chrm_seat_open(&seat_listener, backend);
+  backend->seat = chrm_session_seat_open(&seat_listener, backend);
   if (!backend->seat) goto error;
 
-  chrm_event_loop_add(loop, chrm_seat_get_fd(backend->seat), seat_event_cb, backend->seat, NULL);
-  if (chrm_seat_dispatch(backend->seat) == -1) goto error;
+  chrm_event_loop_add(loop, chrm_session_seat_get_fd(backend->seat), seat_event_cb, backend->seat, NULL);
+  if (chrm_session_seat_dispatch(backend->seat) == -1) goto error;
 
   struct chrm_input_libinput_interface libinput_interface = {
     .open_restricted = input_open_restricted,

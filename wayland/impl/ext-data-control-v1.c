@@ -12,8 +12,7 @@ int ext_data_control_manager_v1_get_data_device(struct chrm_wl_connection *conn,
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
 
   chrm_wl_new_id wlr_data_device_id = args[1].n;
-  struct chrm_wl_object *wlr_data_device;
-  CHRM_WL_CHECK_IF_NOT_REGISTERED(wlr_data_device_id, wlr_data_device);
+  CHRM_WL_CHECK_IF_NOT_REGISTERED(wlr_data_device_id);
 
   struct chrm_wl_object *wl_seat;
   CHRM_WL_CHECK_IF_REGISTERED(args[2].o, wl_seat);
@@ -45,8 +44,7 @@ int ext_data_control_manager_v1_create_data_source(struct chrm_wl_connection *co
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
 
   chrm_wl_new_id wlr_data_source_id = args[1].n;
-  struct chrm_wl_object *wlr_data_source;
-  CHRM_WL_CHECK_IF_NOT_REGISTERED(wlr_data_source_id, wlr_data_source);
+  CHRM_WL_CHECK_IF_NOT_REGISTERED(wlr_data_source_id);
 
   struct chrm_ext_data_control_source *data_source = chrm_malloc(sizeof(*data_source));
   if (!data_source)

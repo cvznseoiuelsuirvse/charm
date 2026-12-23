@@ -71,8 +71,7 @@ int wp_linux_drm_syncobj_manager_v1_get_surface(struct chrm_wl_connection *conn,
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
 
   chrm_wl_new_id wl_syncobj_surf_id = args[1].n;
-  struct chrm_wl_object *wl_syncobj_surf;
-  CHRM_WL_CHECK_IF_NOT_REGISTERED(wl_syncobj_surf_id, wl_syncobj_surf);
+  CHRM_WL_CHECK_IF_NOT_REGISTERED(wl_syncobj_surf_id);
 
   chrm_wl_object_id wl_surface_id = args[2].o;
   struct chrm_wl_object *wl_surface;
@@ -109,8 +108,7 @@ int wp_linux_drm_syncobj_manager_v1_import_timeline(struct chrm_wl_connection *c
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
 
   chrm_wl_new_id wl_syncobj_tl_id = args[1].n;
-  struct chrm_wl_object *wl_syncobj_tl;
-  CHRM_WL_CHECK_IF_NOT_REGISTERED(wl_syncobj_tl_id, wl_syncobj_tl);
+  CHRM_WL_CHECK_IF_NOT_REGISTERED(wl_syncobj_tl_id);
   chrm_wl_object_add(conn, wl_syncobj_tl_id, self->version,
                      chrm_wl_interface_get("wp_linux_drm_syncobj_timeline_v1"),
                      NULL);

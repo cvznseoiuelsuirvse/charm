@@ -10,7 +10,6 @@
 
 #include "render/types.h"
 #include "util/mem.h"
-#include "util/log.h"
 
 void defer_wl_buffer(void *data);
 
@@ -18,8 +17,7 @@ int zwp_linux_dmabuf_v1_get_surface_feedback(struct chrm_wl_connection *conn, ch
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
 
   chrm_wl_new_id zwp_linux_buffer_feedback_v1_id = args[1].n;
-  struct chrm_wl_object *zwp_linux_buffer_feedback_v1;
-  CHRM_WL_CHECK_IF_NOT_REGISTERED(zwp_linux_buffer_feedback_v1_id, zwp_linux_buffer_feedback_v1);
+  CHRM_WL_CHECK_IF_NOT_REGISTERED(zwp_linux_buffer_feedback_v1_id);
 
   chrm_wl_object_add(conn, zwp_linux_buffer_feedback_v1_id, self->version, chrm_wl_interface_get("zwp_linux_dmabuf_feedback_v1"), NULL);
   return 0;
@@ -30,8 +28,7 @@ int zwp_linux_dmabuf_v1_get_default_feedback(struct chrm_wl_connection *conn, ch
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
 
   chrm_wl_new_id zwp_linux_buffer_feedback_v1_id = args[1].n;
-  struct chrm_wl_object *zwp_linux_buffer_feedback_v1;
-  CHRM_WL_CHECK_IF_NOT_REGISTERED(zwp_linux_buffer_feedback_v1_id, zwp_linux_buffer_feedback_v1);
+  CHRM_WL_CHECK_IF_NOT_REGISTERED(zwp_linux_buffer_feedback_v1_id);
 
   chrm_wl_object_add(conn, zwp_linux_buffer_feedback_v1_id, self->version, chrm_wl_interface_get("zwp_linux_dmabuf_feedback_v1"), NULL);
   return 0;
@@ -41,8 +38,7 @@ int zwp_linux_dmabuf_v1_create_params(struct chrm_wl_connection *conn, chrm_wl_a
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
 
   chrm_wl_new_id zwp_linux_buffer_params_v1_id = args[1].n;
-  struct chrm_wl_object *zwp_linux_buffer_params_v1;
-  CHRM_WL_CHECK_IF_NOT_REGISTERED(zwp_linux_buffer_params_v1_id, zwp_linux_buffer_params_v1);
+  CHRM_WL_CHECK_IF_NOT_REGISTERED(zwp_linux_buffer_params_v1_id);
 
   struct chrm_wl_buffer *buffer = chrm_malloc(sizeof(*buffer));
   if (!buffer) {
@@ -103,9 +99,8 @@ int zwp_linux_buffer_params_v1_create_immed(struct chrm_wl_connection *conn, chr
 
   struct chrm_dmabuf *dma = buffer->dma;
 
-  struct chrm_wl_object *wl_buffer;
   chrm_wl_new_id wl_buffer_id = args[1].n;
-  CHRM_WL_CHECK_IF_NOT_REGISTERED(wl_buffer_id, wl_buffer);
+  CHRM_WL_CHECK_IF_NOT_REGISTERED(wl_buffer_id);
 
   chrm_wl_int width           = args[2].i;
   chrm_wl_int height          = args[3].i;

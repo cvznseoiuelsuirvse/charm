@@ -5,9 +5,9 @@ int zxdg_output_manager_v1_get_xdg_output(struct chrm_wl_connection *conn, chrm_
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
 
   chrm_wl_new_id xdg_output_id = args[1].n;
-  struct chrm_wl_object *o;
-  CHRM_WL_CHECK_IF_NOT_REGISTERED(xdg_output_id, o);
+  CHRM_WL_CHECK_IF_NOT_REGISTERED(xdg_output_id);
 
+  struct chrm_wl_object *o;
   chrm_wl_object_id wl_output_id = args[2].o;
   CHRM_WL_CHECK_IF_REGISTERED(wl_output_id, o);
 

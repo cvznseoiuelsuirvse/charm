@@ -309,7 +309,6 @@ def parse(xml_path: str, basename: str) -> None:
         f.write(f'#ifndef {h_guard_name}\n')
         f.write(f'#define {h_guard_name}\n\n')
 
-        f.write('#include <stdint.h>\n')
         f.write('#include "wayland/types.h"\n')
 
         if os.path.basename(basename) != "wayland":
@@ -336,7 +335,6 @@ def parse(xml_path: str, basename: str) -> None:
 
     with open(f"{basename}.c", "w") as f:
         f.write(f'/* auto-generated */\n')
-        f.write('#include <stdint.h>\n\n')
         f.write('#include "wayland/display.h"\n')
         f.write(f'#include "wayland/proto/{os.path.basename(basename)}.h"\n\n\n')
 

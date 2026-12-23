@@ -8,7 +8,7 @@
 struct libseat_backend {
   struct libseat *libseat;
 
-  struct chrm_seat_listener *listener;
+  struct chrm_session_seat_listener *listener;
   void *listener_data;
 
   struct libseat_seat_listener *ls_listener;
@@ -33,7 +33,7 @@ static void handle_disable(struct libseat *libseat, void *userdata) {
     ls_backend->listener->seat_disable(NULL, ls_backend->listener_data);
 }
 
-static int _libseat_open(void **backend, struct chrm_seat_listener *listener, void *listener_data) {
+static int _libseat_open(void **backend, struct chrm_session_seat_listener *listener, void *listener_data) {
   struct libseat_backend *ls_backend = calloc(1, sizeof(*ls_backend));
   if (!ls_backend) return -1;
 
@@ -105,7 +105,7 @@ static int _libseat_switch_vt(void *backend, int vt) {
   return libseat_switch_session(b->libseat, vt);
 }
 
-const struct chrm_seat_impl libseat_impl = {
+const struct chrm_session_seat_impl libseat_impl = {
   .open = _libseat_open, 
   .close = _libseat_close, 
   .open_device = _libseat_device_open, 

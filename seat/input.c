@@ -65,15 +65,7 @@ static void handle_event_mouse(struct chrm_input *input, struct libinput_event_p
   switch (type) {
     case LIBINPUT_EVENT_POINTER_MOTION:
     case LIBINPUT_EVENT_POINTER_MOTION_ABSOLUTE:
-      if (type == LIBINPUT_EVENT_POINTER_MOTION) {
-        mouse_event.x = libinput_event_pointer_get_dx(event);
-        mouse_event.y = libinput_event_pointer_get_dy(event);
-
-      } else {
-        mouse_event.x = libinput_event_pointer_get_absolute_x(event);
-        mouse_event.y = libinput_event_pointer_get_absolute_y(event);
-        mouse_event.abs = 1;
-      }
+      mouse_event.abs = type == LIBINPUT_EVENT_POINTER_MOTION_ABSOLUTE;
 
       chrm_callback_notify_all(input->event_cb, chrm_input_events, mouse_movement, &mouse_event);
 

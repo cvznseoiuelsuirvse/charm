@@ -12,25 +12,29 @@
 
 #define CHRM_WL_OBJECT_NEW_SERVER_ID 0
 
-#define CHRM_WL_CHECK_IF_REGISTERED(id, object) \
-  (object) = chrm_wl_object_get(conn, (id)); \
-  if (!(object)) chrm_wl_error_set_and_return(args[0].u, 0, "object %d not registered", (id))
+#define CHRM_WL_CHECK_IF_REGISTERED(id, object)                                \
+  (object) = chrm_wl_object_get(conn, (id));                                   \
+  if (!(object))                                                               \
+  chrm_wl_error_set_and_return(args[0].u, 0, "object %d is not registered",    \
+                               (id))
 
-#define CHRM_WL_CHECK_IF_NOT_REGISTERED(id, object) \
-  (object) = chrm_wl_object_get(conn, (id)); \
-  if ((object)) chrm_wl_error_set_and_return(args[0].u, 0, "object %d already registered", (id))
+#define CHRM_WL_CHECK_IF_NOT_REGISTERED(id)                                    \
+  if (chrm_wl_object_get(conn, (id)))                                          \
+  chrm_wl_error_set_and_return(args[0].u, 0,                                   \
+                               "object %d is already registered", (id))
 
-#define chrm_wl_error_set_and_return(object_id, code, msg, ...) \
-  do { \
-  _c_wl_error_set(object_id, code, "%s#%d: " msg, __func__, object_id __VA_OPT__(,) __VA_ARGS__); \
-  return DISPATCH_PROTO_ERR; \
-  } while (0); \
+#define chrm_wl_error_set_and_return(object_id, code, msg, ...)                \
+  do {                                                                         \
+    _c_wl_error_set(object_id, code, "%s#%d: " msg, __func__,                  \
+                    object_id __VA_OPT__(, ) __VA_ARGS__);                     \
+    return DISPATCH_PROTO_ERR;                                                 \
+  } while (0);
 
 #define chrm_wl_self(conn, args) chrm_wl_object_get(conn, args[0].o)
 
-#define CHRM_WL_DESTRUCTOR(conn, args)                                            \
+#define CHRM_WL_DESTRUCTOR(conn, args)                                         \
   do {                                                                         \
-    chrm_wl_object_del(conn, args[0].o);                                          \
+    chrm_wl_object_del(conn, args[0].o);                                       \
     return 0;                                                                  \
   } while (0);
 
@@ -82,8 +86,6 @@ int chrm_wl_connection_free(struct chrm_wl_connection * conn);
 int chrm_wl_connection_post(struct chrm_wl_connection * conn, struct chrm_wl_message * msg, size_t nargs, ...);
 int chrm_wl_connection_flush(struct chrm_wl_connection *conn);
 int chrm_wl_connection_dispatch(struct chrm_wl_connection * conn);
-void chrm_wl_connection_callback_done(struct chrm_wl_connection * conn,
-                                   chrm_wl_object_id id);
 struct chrm_wl_display *chrm_wl_connection_get_display(struct chrm_wl_connection *
                                                  conn);
 struct chrm_map *chrm_wl_connection_get_objects(struct chrm_wl_connection * conn);

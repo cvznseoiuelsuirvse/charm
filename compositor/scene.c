@@ -113,9 +113,10 @@ static void collect_window_tree(struct chrm_window *window, struct chrm_wl_surfa
 
   double S_x = 0;
   double S_y = 0;
-  double S_w;
-  double S_h;
-  get_surface_logical_buf_size(surface, &S_w, &S_h);
+
+  double S_w = surface->width;
+  double S_h = surface->height;
+  // get_surface_logical_buf_size(surface, &S_w, &S_h);
 
   if (surface->wp_viewport) {
     struct chrm_wp_viewport_state *vp = &surface->wp_viewport->active;
@@ -124,14 +125,14 @@ static void collect_window_tree(struct chrm_window *window, struct chrm_wl_surfa
       s_y = vp->src.y;
       s_w = vp->src.width;
       s_h = vp->src.height;
-      S_w = s_w;
-      S_h = s_h;
+      // S_w = s_w;
+      // S_h = s_h;
     }
 
-    if (vp->dst.width > 0 && vp->dst.height > 0) {
-      S_w = vp->dst.width;
-      S_h = vp->dst.height;
-    }
+    // if (vp->dst.width > 0 && vp->dst.height > 0) {
+    //   S_w = vp->dst.width;
+    //   S_h = vp->dst.height;
+    // }
   }
 
   matrix3_new(q.transform);

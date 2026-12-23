@@ -45,8 +45,7 @@ int wp_viewporter_get_viewport(struct chrm_wl_connection *conn, chrm_wl_args arg
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
 
   chrm_wl_new_id wp_viewport_id = args[1].n;
-  struct chrm_wl_object *wp_viewport;
-  CHRM_WL_CHECK_IF_NOT_REGISTERED(wp_viewport_id, wp_viewport)
+  CHRM_WL_CHECK_IF_NOT_REGISTERED(wp_viewport_id)
 
   chrm_wl_object_id wl_surface_id = args[2].o;
   struct chrm_wl_object *wl_surface;
@@ -67,7 +66,9 @@ int wp_viewporter_get_viewport(struct chrm_wl_connection *conn, chrm_wl_args arg
   surface->wp_viewport = viewport;
   chrm_ref(viewport);
 
-  viewport->obj = chrm_wl_object_add(conn, wp_viewport_id, self->version, chrm_wl_interface_get("wp_viewport"), viewport);
+  viewport->obj =
+      chrm_wl_object_add(conn, wp_viewport_id, self->version,
+                         chrm_wl_interface_get("wp_viewport"), viewport);
   return 0;
 }
 

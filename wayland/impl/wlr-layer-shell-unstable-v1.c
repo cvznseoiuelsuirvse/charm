@@ -35,8 +35,7 @@ int zwlr_layer_shell_v1_get_layer_surface(struct chrm_wl_connection *conn, chrm_
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
 
   chrm_wl_object_id wlr_layer_surface_id = args[1].n;
-  struct chrm_wl_object *wlr_layer_surface;
-  CHRM_WL_CHECK_IF_NOT_REGISTERED(wlr_layer_surface_id, wlr_layer_surface);
+  CHRM_WL_CHECK_IF_NOT_REGISTERED(wlr_layer_surface_id);
 
   chrm_wl_object_id wl_surface_id = args[2].o;
   struct chrm_wl_object *wl_surface;

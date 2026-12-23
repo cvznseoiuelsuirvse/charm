@@ -12,7 +12,7 @@ struct chrm_session_device {
 };
 
 struct chrm_session {
-  struct chrm_seat *seat;
+  struct chrm_session_seat *seat;
   struct chrm_input *input;
   struct chrm_event_loop *loop;
   int active;

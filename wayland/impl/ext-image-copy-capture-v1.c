@@ -17,8 +17,7 @@ int ext_image_copy_capture_manager_v1_create_session(struct chrm_wl_connection *
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
 
   chrm_wl_new_id session_id = args[1].n;
-  struct chrm_wl_object *ext_session;
-  CHRM_WL_CHECK_IF_NOT_REGISTERED(session_id, ext_session);
+  CHRM_WL_CHECK_IF_NOT_REGISTERED(session_id);
 
   chrm_wl_object_id capture_source_id = args[2].o;
   struct chrm_wl_object *_capture_source;
@@ -61,8 +60,7 @@ int ext_image_copy_capture_session_v1_create_frame(struct chrm_wl_connection *co
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
 
   chrm_wl_new_id frame_id = args[1].n;
-  struct chrm_wl_object *f;
-  CHRM_WL_CHECK_IF_NOT_REGISTERED(frame_id, f);
+  CHRM_WL_CHECK_IF_NOT_REGISTERED(frame_id);
 
   struct chrm_ext_image_copy_capture_frame *frame = chrm_malloc(sizeof(*frame));
   frame->obj = chrm_wl_object_add(

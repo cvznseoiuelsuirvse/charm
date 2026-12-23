@@ -7,8 +7,7 @@ int wp_cursor_shape_manager_v1_get_pointer(struct chrm_wl_connection *conn, chrm
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
 
   chrm_wl_new_id wp_cursor_shape_device_id = args[1].n;
-  struct chrm_wl_object *wp_cursor_shape_device;
-  CHRM_WL_CHECK_IF_NOT_REGISTERED(wp_cursor_shape_device_id, wp_cursor_shape_device);
+  CHRM_WL_CHECK_IF_NOT_REGISTERED(wp_cursor_shape_device_id);
 
   chrm_wl_object_id wl_pointer_id = args[2].o;
   struct chrm_wl_object *wl_pointer;
@@ -20,12 +19,14 @@ int wp_cursor_shape_manager_v1_get_pointer(struct chrm_wl_connection *conn, chrm
         self->id, WL_DISPLAY_ERROR_NO_MEMORY,
         "failed to allocate wp_cursor_shape_device_v1");
 
-  shape_dev->pointer = wl_pointer->data;
-  chrm_ref(shape_dev->pointer);
+  shape_dev->wl_pointer = wl_pointer->data;
+  chrm_ref(shape_dev->wl_pointer);
+  shape_dev->wl_pointer->wp_cursor_shape_device_v1 = shape_dev;
+  chrm_ref(shape_dev);
 
-  chrm_wl_object_add(conn, wp_cursor_shape_device_id, self->version,
-                  chrm_wl_interface_get("wp_cursor_shape_device_v1"),
-                  shape_dev);
+  shape_dev->obj = chrm_wl_object_add(
+      conn, wp_cursor_shape_device_id, self->version,
+      chrm_wl_interface_get("wp_cursor_shape_device_v1"), shape_dev);
 
   return 0;
 }
@@ -52,8 +53,16 @@ int wp_cursor_shape_device_v1_set_shape(struct chrm_wl_connection *conn, chrm_wl
   shape_dev->shape = shape;
   return 0;
 }
+
 int wp_cursor_shape_device_v1_destroy(struct chrm_wl_connection *conn, chrm_wl_args args) {
   struct chrm_wp_cursor_shape_device_v1 *shape_dev = chrm_wl_self(conn, args)->data;
-  chrm_unref(shape_dev->pointer);
+
+  if (shape_dev->wl_pointer) {
+    shape_dev->wl_pointer->wp_cursor_shape_device_v1 = NULL;
+    chrm_unref(shape_dev->wl_pointer);
+    shape_dev->wl_pointer = NULL;
+    chrm_unref(shape_dev);
+  }
+
   CHRM_WL_DESTRUCTOR(conn, args);
 }
