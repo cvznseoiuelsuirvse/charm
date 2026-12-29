@@ -1,8 +1,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "list.h"
-#include "log.h"
+#include "util/list.h"
+#include "util/log.h"
 
 chrm_list *chrm_list_new() {
   chrm_list *l = calloc(1, sizeof(*l));
@@ -10,156 +10,191 @@ chrm_list *chrm_list_new() {
     chrm_log_errno(CHRM_LOG_ERROR, "calloc failed");
     return NULL;
   }
-  l->size = 0;
-  return l;
-}
-
-static chrm_list *chrm_list_new2(void *data, size_t data_size) {
-  chrm_list *l = chrm_list_new();
-  if (data_size > 0) {
-    l->data = calloc(1, data_size);
-    if (!l->data) {
-      chrm_log_errno(CHRM_LOG_ERROR, "calloc failed");
-      return NULL;
-    }
-    memcpy(l->data, data, data_size);
-    l->copied = 1;
-  } else 
-    l->data = data;
-
   return l;
 }
 
 void chrm_list_destroy(chrm_list *l) {
-  while (l) {
-    chrm_list *next = l->next;
-    if (l->copied)
-      free(l->data);
-    free(l);
-    l = next;
+  struct chrm_list_node *n = l->head;
+  while (n) {
+    struct chrm_list_node *next = n->next;
+    if (n->copied) free(n->data);
+    free(n);
+    n = next;
   }
+  free(l);
 }
 
 void *chrm_list_push(chrm_list *l, void *data, size_t data_size) {
-  l->size++;
-  for (; l->next; l = l->next);
-
-  l->next = chrm_list_new();
-  l->next->prev = l;
+  struct chrm_list_node *n = calloc(1, sizeof(*n));
+  if (!n) {
+    chrm_log_errno(CHRM_LOG_ERROR, "calloc failed (node)");
+    return NULL;
+  }
 
   if (data_size > 0) {
-    l->data = calloc(1, data_size);
-    if (!l->data) {
-      chrm_log_errno(CHRM_LOG_ERROR, "calloc failed");
+    n->data = calloc(1, data_size);
+    if (!n->data) {
+      chrm_log_errno(CHRM_LOG_ERROR, "calloc failed (data)");
       return NULL;
     }
-    memcpy(l->data, data, data_size);
-    l->copied = 1;
-  } else 
-    l->data = data;
+    memcpy(n->data, data, data_size);
+    n->copied = 1;
+  } else {
+    n->data = data;
+  }
 
-  return l->data;
+  n->prev = l->tail;
+  if (l->tail) {
+    l->tail->next = n;
+  } else {
+    l->head = n;
+  }
+
+  l->tail = n;
+
+  l->size++;
+  return n->data;
 }
 
-void *chrm_list_insert(chrm_list **head, uint32_t i, void *data, size_t data_size) {
-  chrm_list *l = *head;
+void *chrm_list_insert(chrm_list *l, uint32_t i, void *data, size_t data_size) {
   if (i > l->size) return NULL;
 
-  (*head)->size++;
+  struct chrm_list_node *n = l->head;
+  for (uint32_t j = 0; n; n = n->next, j++)
+    if (i == j) break;
 
-  for (uint32_t ii = 0; l->next; l = l->next, ii++)
-    if (ii == i) break;
-    
-  if (!l->prev && l->next) {  // first
-    chrm_list *new = chrm_list_new2(data, data_size);
-    new->size = l->size;
-    new->next = l;
-    l->prev = new;
-    *head = new;
-    return new->data;
-
-  } else if (l->prev && l->next) {  // middle
-    chrm_list *new = chrm_list_new2(data, data_size);
-    new->prev = l->prev;
-    new->next = l;
-    l->prev->next = new;
-    l->prev = new;
-    return new->data;
+  struct chrm_list_node *new_n = calloc(1, sizeof(*new_n));
+  if (!new_n) {
+    chrm_log_errno(CHRM_LOG_ERROR, "calloc failed (node)");
+    return NULL;
   }
 
-  // last
-  (*head)->size--;
-  return chrm_list_push(*head, data, data_size);
-}
-
-void *chrm_list_insert2(chrm_list **head, chrm_list *node, void *data, size_t data_size) {
-  chrm_list *l = node;
-  (*head)->size++;
-    
-  if (!l->prev && l->next) {  // first
-    chrm_list *new = chrm_list_new2(data, data_size);
-    new->size = l->size;
-    new->next = l;
-    l->prev = new;
-    *head = new;
-    return new->data;
-
-  } else if (l->prev && l->next) {  // middle
-    chrm_list *new = chrm_list_new2(data, data_size);
-    new->prev = l->prev;
-    new->next = l;
-    l->prev->next = new;
-    l->prev = new;
-    return new->data;
+  if (data_size > 0) {
+    new_n->data = calloc(1, data_size);
+    if (!new_n->data) {
+      chrm_log_errno(CHRM_LOG_ERROR, "calloc failed (data)");
+      return NULL;
+    }
+    memcpy(new_n->data, data, data_size);
+    new_n->copied = 1;
+  } else {
+    new_n->data = data;
   }
 
-  // last
-  (*head)->size--;
-  return chrm_list_push(*head, data, data_size);
+  if (!n) {
+    new_n->prev = l->tail;
+
+    if (l->tail) 
+      l->tail->next = new_n;
+    else         
+      l->head = new_n;
+
+    l->tail = new_n;
+    goto out;
+  }
+
+  new_n->next = n;
+
+  if (n->prev) {
+    n->prev->next = new_n;
+    new_n->prev = n->prev;
+  } else {
+    l->head = new_n;
+  }
+  n->prev = new_n;
+
+out:
+  l->size++;
+  return new_n->data;
 }
 
-void chrm_list_remove(chrm_list **head, void *data) {
-  chrm_list *l = *head;
+void *chrm_list_insert_after(chrm_list *l, struct chrm_list_node *n, void *data, size_t data_size) {
+  struct chrm_list_node *new_n = calloc(1, sizeof(*new_n));
+  if (!new_n) {
+    chrm_log_errno(CHRM_LOG_ERROR, "calloc failed (node)");
+    return NULL;
+  }
 
-  for (; l; l = l->next) {
-    if (l->data == data) {
-      if (!l->prev && l->next) {
-        *head = l->next;
-        l->next->size = l->size;
-        l->next->prev = NULL;
+  if (data_size > 0) {
+    new_n->data = calloc(1, data_size);
+    if (!new_n->data) {
+      chrm_log_errno(CHRM_LOG_ERROR, "calloc failed (data)");
+      return NULL;
+    }
+    memcpy(new_n->data, data, data_size);
+    new_n->copied = 1;
+  } else {
+    new_n->data = data;
+  }
+
+  if (!n) {
+    new_n->prev = l->tail;
+
+    if (l->tail) 
+      l->tail->next = new_n;
+    else         
+      l->head = new_n;
+
+    l->tail = new_n;
+    goto out;
+  }
+
+  new_n->next = n;
+
+  if (n->prev) {
+    n->prev->next = new_n;
+    new_n->prev = n->prev;
+  } else {
+    l->head = new_n;
+  }
+  n->prev = new_n;
+
+out:
+  l->size++;
+  return new_n->data;
+
+  return NULL;
+}
+
+void chrm_list_remove(chrm_list *l, void *data) {
+  for (struct chrm_list_node *n = l->head; n; n = n->next) {
+    if (n->data == data) {
+      if (n->prev) {
+        n->prev->next = n->next;
+      } else {
+        l->head = n->next;
       }
-      else if (l->prev && l->next) {
-        l->prev->next = l->next;
-        l->next->prev = l->prev;
+
+      if (n->next) {
+        n->next->prev = n->prev;
+      } else {
+        l->tail = n->prev;
       }
-      else { // l->prev && !l->next
-        l->prev->next = NULL;
-      }
 
-      if (l->copied)
-        free(l->data);
+      if (n->copied)
+        free(n->data);
 
-      (*head)->size--;
-      free(l);
-
+      l->size--;
+      free(n);
       break;
     }
   }
 }
 
 void *chrm_list_get(chrm_list *l, uint32_t index) {
-  for (uint32_t i = 0; l->next; l = l->next, i++) {
+  struct chrm_list_node *n = l->head;
+  for (uint32_t i = 0; n; n = n->next, i++) {
     if (i == index) {
-      return l->data;
+      return n->data;
     }
   }
-
   return NULL;
 }
 
 int chrm_list_idx(chrm_list *l, void *data) {
-  for (int i = 0; l->next; l = l->next, i++) {
-    if (l->data == data) {
+  struct chrm_list_node *n = l->head;
+  for (uint32_t i = 0; n; n = n->next, i++) {
+    if (n->data == data) {
       return i;
     }
   }
@@ -168,17 +203,15 @@ int chrm_list_idx(chrm_list *l, void *data) {
 }
 
 void chrm_list_clear(chrm_list *l) {
-  chrm_list *next = l;
+  struct chrm_list_node *next = l->head;
 
   while (next) {
-    chrm_list *_next = next->next;
+    struct chrm_list_node *_next = next->next;
 
     if (next->copied && next->data)
       free(next->data);
 
-    if (next != l)
-      free(next);
-
+    free(next);
     next = _next;
   }
 

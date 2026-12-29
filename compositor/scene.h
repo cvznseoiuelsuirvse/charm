@@ -35,6 +35,7 @@ struct chrm_scene_buffer {
   double x, y;
   uint32_t width, height;
   uint8_t *buffer;
+  int imported;
 };
 
 struct chrm_scene_surface {
@@ -58,8 +59,8 @@ struct chrm_scene_node {
   enum chrm_scene_node_types type;
   enum chrm_scene_layers layer;
   union {
-    chrm_list *quads; // struct chrm_renderer_quad *
-    struct chrm_renderer_quad *quad;
+    chrm_list *quads; // struct chrm_quad *
+    struct chrm_quad *quad;
   };
   void *data;
   int is_visible;

@@ -1,190 +1,82 @@
 #include <assert.h>
 #include <unistd.h>
-#include <inttypes.h>
 #include <gbm.h>
 #include <stdlib.h>
+#include <xf86drm.h>
 #include <sys/stat.h>
 
-#include <GLES2/gl2.h>
-#include <GLES2/gl2ext.h>
-
 #include "output/drm/util.h"
-#include "output/drm/syncobj.h"
 
 #include "render/renderer.h"
-#include "render/gl/egl.h"
-#include "render/gl/gles.h"
-#include "render/framebuffer.h"
+#include "render/config.h"
 
 #include "wayland/display.h"
-#include "wayland/proto/wayland.h"
 #include "wayland/impl/wayland.h"
-#include "wayland/proto/linux-dmabuf-v1.h"
 
 #include "util/log.h"
 #include "util/shm.h"
 #include "util/mem.h"
 #include "util/helpers.h"
 
-static struct wl_shm_pool shm_pool;
-static struct zwp_linux_dmabuf_v1 linux_dmabuf;
-static struct zwp_linux_buffer_params_v1 linux_dmabuf_params;
+extern struct chrm_renderer_impl gl_impl;
+#ifdef CHARM_HAVE_VULKAN
+extern struct chrm_renderer_impl vk_impl;
+#else
+struct chrm_renderer_impl vk_impl = {};
+#endif
 
-static int update_raw(struct chrm_renderer *render, struct chrm_rawbuf *shm) {
-	if (chrm_gles_texture_damage(render->gl, shm) == -1) {
-    chrm_log(CHRM_LOG_ERROR, "failed to damage texture");
-    return -1;
-  }
-
-	char *format_name = drmGetFormatName(shm->format);
-  chrm_log(CHRM_LOG_DEBUG, "updated SHM %p: %dx%d %s (0x%08"PRIx32")",
-        shm, shm->width, shm->height, format_name, shm->format);
-
-  free(format_name);
-	return 0;
-}
-
-static int import_raw(struct chrm_renderer *render, struct chrm_rawbuf *shm) {
-	if (chrm_gles_texture_from_raw(render->gl, shm) == -1) {
-    chrm_log(CHRM_LOG_ERROR, "failed to create a texture from shm");
-    return -1;
-  }
-
-	char *format_name = drmGetFormatName(shm->format);
-  chrm_log(CHRM_LOG_DEBUG, "imported SHM %p: %dx%d %s (0x%08"PRIx32")",
-        shm, shm->width, shm->height, format_name, shm->format);
-
-  free(format_name);
-	return 0;
-}
-
-static int import_dmabuf(struct chrm_renderer *render, struct chrm_dmabuf *dmabuf) {
-	int ret = 0;
-
-	struct chrm_format *format = NULL;
-	for (size_t i = 0; i < render->format_table_entries; i++) {
-		format = &render->formats[i];
-		if (format->drm_format == dmabuf->drm_format && format->modifier == dmabuf->modifier) break;
-	}
-
-	char *format_name = drmGetFormatName(dmabuf->drm_format);
-
-	if (!format) {
-		chrm_log(CHRM_LOG_ERROR, "%s (0x%08"PRIx32") 0x%08"PRIx64" pair not found",
-		      format_name, dmabuf->drm_format, dmabuf->modifier);
-		ret = -1;
-		goto out;
-	}
-
-	if (format->n_planes != dmabuf->n_planes) {
-		chrm_log(CHRM_LOG_ERROR, "%s (0x%08"PRIx32") requires %d planes, but %d was specified",
-		      format_name, dmabuf->drm_format, format->n_planes, dmabuf->n_planes);
-		ret = -1;
-		goto out;
-	}
-
-	if (dmabuf->width > format->max_width || dmabuf->height > format->max_height) {
-		chrm_log(CHRM_LOG_ERROR, "buffer is too large. %s (0x%08"PRIx32") max resolution: %ux%u",
-		      format_name, format->drm_format, format->max_width, format->max_height);
-		ret = -1;
-		goto out;
-	}
-
-	dmabuf->image = chrm_egl_create_image_from_dmabuf(render->egl, dmabuf);
-	if (!dmabuf->image) {
-		chrm_log(CHRM_LOG_ERROR, "failed to import dmabuf");
-		ret = -1;
-		goto out;
-	}
-
-	if (chrm_gles_texture_from_dma(render->gl, dmabuf) == -1) {
-    chrm_log(CHRM_LOG_ERROR, "failed to create a texture from dmabuf");
-    ret = -1;
-    goto out;
-  }
-
-  chrm_log(CHRM_LOG_DEBUG, "imported DMA %p: %dx%d %s (0x%08" PRIx32 ") 0x%08" PRIx64,
-        dmabuf, dmabuf->width, dmabuf->height, format_name, dmabuf->drm_format, dmabuf->modifier);
-out:
-
-	free(format_name);
-	return ret;
-}
-
-static void defer_dma(void *data) {
+static void defer_dma(void *data, void *userdata) {
+  struct chrm_renderer *renderer = userdata;
   struct chrm_dmabuf *buf = data;
-  struct chrm_renderer *renderer = buf->renderer;
-  if (buf->image && renderer->egl->proc.eglDestroyImageKHR)
-    renderer->egl->proc.eglDestroyImageKHR(renderer->egl->display, buf->image);
+  chrm_unref(data);
 
-  if (buf->texture) {
-    glDeleteTextures(1, &buf->texture->texture);
-    free(buf->texture);
-  }
+  if (buf->acquire_tl) chrm_unref(buf->acquire_tl);
+  if (buf->release_tl) chrm_unref(buf->release_tl);
 
-	for (uint32_t i = 0; i < buf->n_planes; i++) close(buf->planes[i].fd);
+  renderer->api->destroy_texture_dmabuf(renderer->api_data, buf);
 
   chrm_log(CHRM_LOG_DEBUG, "DMA %p destroyed", buf);
 }
 
-static void defer_shm(void *data) {
+static void defer_shm(void *data, void *userdata) {
+  struct chrm_renderer *renderer = userdata;
   struct chrm_rawbuf *buf = data;
-  if (buf->texture) {
-    glDeleteTextures(1, &buf->texture->texture);
-    free(buf->texture);
-  }
+  chrm_unref(data);
+
+  renderer->api->destroy_texture_rawbuf(renderer->api_data, buf);
+
   chrm_log(CHRM_LOG_DEBUG, "SHM %p destroyed", buf);
 }
 
-static struct chrm_gles_texture *ensure_imported(struct chrm_renderer *render, void *buffer,
-                enum chrm_render_buffer_type buf_type) {
-
-  if (buf_type == CHRM_BUFFER_DMA) {
-    struct chrm_dmabuf *buf = buffer;
-		if (!buf->texture) {
-			if (import_dmabuf(render, buf) < 0) return NULL;
-    }
-
-		return buf->texture;
-
-	} else if (buf_type == CHRM_BUFFER_RAW) {
-    struct chrm_rawbuf *buf = buffer;
-
-		if (!buf->texture || buf->dirty) {
-      if (!buf->texture) {
-        if (import_raw(render, buf) < 0) return NULL;
-        chrm_defer(buf, defer_shm);
-      } else {
-        if (update_raw(render, buf) < 0) return NULL;
-      }
-      buf->dirty = 0;
-    }
-		return buf->texture;
-	}
-
-	assert(0);
-}
-
-static int create_format_table(struct chrm_renderer *render) {
+static int create_format_table(struct chrm_renderer *renderer, size_t *entries) {
   int rfd, rwfd;
-  size_t table_size = render->format_table_entries * sizeof(*render->formats); 
+
+  *entries = renderer->api->query_formats(renderer->api_data, NULL);
+  struct chrm_format formats[*entries];
+  *entries = renderer->api->query_formats(renderer->api_data, formats);
+
+  size_t table_size = 0;
+  for (size_t i = 0; i < *entries; i++)
+    table_size += formats[i].n_modifiers * 16;
 
   if (new_shm(table_size, &rfd, &rwfd) < 0) {
     chrm_log(CHRM_LOG_ERROR, "failed to create new shm file");
     return -1;
   }
 
-  for (size_t i = 0; i < render->format_table_entries; i++) {
-    struct chrm_format format = render->formats[i];
-    struct {
-      uint32_t format;
-      uint32_t pad;
-      uint64_t modifier;
-    } entry = {
-      .format = format.drm_format,
-      .modifier = format.modifier
-    };
-    write(rwfd, &entry, sizeof(entry));
+  for (size_t i = 0; i < *entries; i++) {
+    struct chrm_format *format = &formats[i];
+    for (size_t j = 0; j < format->n_modifiers; j++) {
+      struct {
+        uint32_t format;
+        uint32_t pad;
+        uint64_t modifier;
+      } entry = {
+        .format = format->drm_format,
+        .modifier = format->modifiers[j].modifier
+      };
+      write(rwfd, &entry, sizeof(entry));
+    }
   }
 
   close(rwfd);
@@ -192,21 +84,21 @@ static int create_format_table(struct chrm_renderer *render) {
 }
 
 static void *on_wl_shm_bind(struct chrm_wl_connection *conn, struct chrm_wl_object *wl_shm, void *userdata) {
-  struct chrm_renderer *render = userdata;
+  struct chrm_renderer *renderer = userdata;
 
-  uint32_t prev = 0;
-  for (size_t i = 0; i < render->format_table_entries; i++) {
-    enum wl_shm_format_enum wl_format = drm_fmt_to_wl_shm_fmt(render->formats[i].drm_format);
-    if (wl_format == prev) continue;
+  size_t entries = renderer->api->query_formats(renderer->api_data, NULL);
+  struct chrm_format formats[entries];
+  entries = renderer->api->query_formats(renderer->api_data, formats);
 
+  for (size_t i = 0; i < entries; i++) {
+    enum wl_shm_format_enum wl_format = drm_fmt_to_wl_shm_fmt(formats[i].drm_format);
     wl_shm_format(conn, wl_shm->id, wl_format);
-    prev = wl_format;
   }
 
   return NULL;
 }
 
-static int send_feedback(struct chrm_wl_connection *conn, chrm_wl_args args, void *userdata) {
+static int on_zwp_linux_dmabuf_v1_get_default_feedback(struct chrm_wl_connection *conn, chrm_wl_args args, void *userdata) {
   struct chrm_renderer *renderer = userdata;
   struct chrm_wl_object *feedback = chrm_wl_object_get(conn, args[1].n);
 
@@ -221,13 +113,12 @@ static int send_feedback(struct chrm_wl_connection *conn, chrm_wl_args args, voi
     &drm_dev_id,
   };
 
-  int ft_fd = create_format_table(renderer);
+  size_t format_table_entries;
+  int ft_fd = create_format_table(renderer, &format_table_entries);
   if (ft_fd == -1) {
     chrm_log(CHRM_LOG_ERROR, "failed to create format table");
     return 1;
   }
-
-  size_t format_table_entries = renderer->format_table_entries;
 
   zwp_linux_dmabuf_feedback_v1_main_device(conn, feedback->id, &device);
 
@@ -253,190 +144,207 @@ static int send_feedback(struct chrm_wl_connection *conn, chrm_wl_args args, voi
   return 0;
 }
 
-static int on_create(struct chrm_wl_connection *conn, chrm_wl_args args, void *userdata) {
-  struct chrm_wl_buffer *buffer = chrm_wl_self(conn, args)->data;
-  chrm_defer(buffer->dma, defer_dma);
-  buffer->dma->renderer = userdata;
-  return 0;
+static int on_zwp_linux_dmabuf_v1_get_surface_feedback(struct chrm_wl_connection *conn, chrm_wl_args args, void *userdata) {
+  return on_zwp_linux_dmabuf_v1_get_default_feedback(conn, args, userdata);
 }
 
-int chrm_renderer_draw(struct chrm_renderer *renderer, struct chrm_output *output,
-                    struct chrm_renderer_quad *quad) {
-  struct chrm_gles_texture *texture;
+static int dmabuf_create(struct chrm_wl_connection *conn, chrm_wl_args args,
+                         struct chrm_wl_buffer *wl_buffer,
+                         struct chrm_renderer *renderer) {
 
-  if (quad->type == CHRM_RENDERER_BUFFER) {
-    if (quad->buffer_type == CHRM_BUFFER_DMA && ((struct chrm_dmabuf *)quad->buffer)->acquire_tl) {
-      struct chrm_dmabuf *buf = quad->buffer;
-      int fence_fd = chrm_drm_export_sync_file(buf->acquire_tl, buf->acquire_point);
+  struct chrm_wl_object *self = chrm_wl_self(conn, args);
+  struct chrm_dmabuf_params *params = self->data;
 
-      if (fence_fd == -1) {
-        chrm_log(CHRM_LOG_ERROR, "failed to export fence fd from acquire timeline");
-        goto sync_error;
-      }
-
-      const EGLint attrib_list[3] = {EGL_SYNC_NATIVE_FENCE_FD_ANDROID, fence_fd, EGL_NONE};
-      EGLSyncKHR sync = chrm_egl_create_sync(renderer->egl, attrib_list);
-      if (!sync) {
-        chrm_log(CHRM_LOG_ERROR, "failed to create EGLSyncKHR");
-        goto sync_error_create_sync;
-      }
-
-      if (!chrm_egl_wait_sync(renderer->egl, sync)) {
-        chrm_log(CHRM_LOG_ERROR, "failed to wait EGLSyncKHR");
-        goto sync_error_wait_sync;
-      }
-
-      chrm_egl_destroy_sync(renderer->egl, sync);
-      close(fence_fd);
-      goto draw_texture;
-
-    sync_error_wait_sync:
-      chrm_egl_destroy_sync(renderer->egl, sync);
-
-    sync_error_create_sync:
-      close(fence_fd);
-
-    sync_error:
-      return -1;
-    }
-
-  draw_texture:
-    texture = ensure_imported(renderer, quad->buffer, quad->buffer_type);
-
-    if (!texture) {
-      chrm_log(CHRM_LOG_ERROR, "failed to import %s buffer", quad->buffer_type == CHRM_BUFFER_DMA ? "DMA" : "SHM");
-      return -1;
-    }
-
-    chrm_gles_add_texture(renderer->gl, output, quad, texture);
-
-    if (quad->buffer_type == CHRM_BUFFER_DMA)
-      ((struct chrm_dmabuf *)quad->buffer)->sampled_pt = output->timeline_point;
-
-  } else {
-    chrm_gles_add_solid(renderer->gl, output, quad);
+  struct chrm_dmabuf *dma = renderer->api->texture_from_dmabuf(renderer->api_data, params);
+  if (!dma) {
+    chrm_wl_error_set_and_return(self->id, WL_DISPLAY_ERROR_IMPLEMENTATION, "failed to import DMA-BUF as texture");
   }
+
+  wl_buffer->dma = dma;
+  chrm_defer(dma, defer_dma, renderer);
 
   return 0;
 }
 
-void chrm_renderer_begin(struct chrm_renderer *renderer, struct chrm_output *output) {
-  struct chrm_framebuffer *back_buffer = output->swapchain.buffers[output->swapchain.front ^ 1];
-  glBindFramebuffer(GL_FRAMEBUFFER, back_buffer->fbo);
-  glClearColor(0, 0, 0, 0);
-  glClear(GL_COLOR_BUFFER_BIT);
+static int on_zwp_linux_buffer_params_v1_create_immed(struct chrm_wl_connection *conn, chrm_wl_args args, void *userdata) {
+  struct chrm_wl_buffer *buffer = chrm_wl_object_get(conn, args[1].o)->data;
+  return dmabuf_create(conn, args, buffer, userdata);
+}
+static int on_zwp_linux_buffer_params_v1_create(struct chrm_wl_connection *conn, chrm_wl_args args, void *userdata) {
+  struct chrm_wl_buffer *buffer = chrm_wl_object_get(conn, conn->last_server_id)->data;
+  return dmabuf_create(conn, args, buffer, userdata);
 }
 
-int chrm_renderer_commit(struct chrm_renderer *render, struct chrm_output *output) {
-  int ret = 0;
-
-  if (render->egl->ext_support.KHR_fence_sync) {
-    EGLSyncKHR sync = chrm_egl_create_sync(render->egl, NULL);
-    if (!sync) {
-      chrm_log(CHRM_LOG_ERROR, "failed to create EGLSyncKHR");
-      goto fence_error;
-    }
-
-    glFlush();
-
-    EGLint fence_fd = chrm_egl_dup_fence_fd(render->egl, sync);
-    if (fence_fd == -1) {
-      chrm_log(CHRM_LOG_ERROR, "failed to dup fence fd");
-      goto fence_error_dup;
-    }
-
-    if (chrm_drm_import_sync_file(output->timeline, output->timeline_point, fence_fd)) {
-      chrm_log(CHRM_LOG_ERROR, "failed to import sync file into timeline");
-      goto fence_error_import;
-    }
-
-    chrm_egl_destroy_sync(render->egl, sync);
-    close(fence_fd);
-
-    goto out;
-
-
-fence_error_import:
-    close(fence_fd);
-
-fence_error_dup:
-    chrm_egl_destroy_sync(render->egl, sync);
-
-fence_error:
-    ret = 1;
-    goto out;
-
-  } else {
-    glFlush();
-    glFinish();
-  }
-
-  output->need_redraw = 0;
-
-out:
-  glBindFramebuffer(GL_FRAMEBUFFER, 0);
-  return ret;
-
+void chrm_renderer_set_viewport(struct chrm_renderer *renderer, int32_t x, int32_t y, uint32_t width, uint32_t height) {
+  renderer->api->set_viewport(renderer->api_data, x, y, width, height);
 }
 
-static int on_shm_buffer_create(struct chrm_wl_connection *conn, chrm_wl_args args, void *userdata) {
+void chrm_renderer_frame_begin(struct chrm_renderer *renderer, struct chrm_output *output) {
+  renderer->api->frame_begin(renderer->api_data, output);
+}
+
+int chrm_renderer_frame_draw(struct chrm_renderer *renderer, struct chrm_output *output,
+                    struct chrm_quad *quad) {
+  return renderer->api->frame_draw(renderer->api_data, output, quad);
+}
+
+int chrm_renderer_frame_commit(struct chrm_renderer *renderer, struct chrm_output *output) {
+  return renderer->api->frame_commit(renderer->api_data, output);
+}
+
+struct chrm_dmabuf *
+chrm_renderer_texture_from_dmabuf(struct chrm_renderer *renderer,
+                                  struct chrm_dmabuf_params *params) {
+  return renderer->api->texture_from_dmabuf(renderer->api_data, params);
+}
+
+void chrm_renderer_destroy_texture_dmabuf(struct chrm_renderer *renderer, struct chrm_dmabuf *buf) {
+  renderer->api->destroy_texture_dmabuf(renderer->api_data, buf);
+}
+
+struct chrm_rawbuf *
+chrm_renderer_texture_from_rawbuf(struct chrm_renderer *renderer,
+                                  struct chrm_rawbuf_params *params) {
+  return renderer->api->texture_from_rawbuf(renderer->api_data, params);
+}
+
+void chrm_renderer_destroy_texture_rawbuf(struct chrm_renderer *renderer, struct chrm_rawbuf *buf) {
+  renderer->api->destroy_texture_rawbuf(renderer->api_data, buf);
+}
+
+static int on_wl_shm_pool_create_buffer(struct chrm_wl_connection *conn, chrm_wl_args args, void *userdata) {
   struct chrm_renderer *renderer = userdata;
 
-  struct chrm_wl_buffer *buffer = chrm_wl_object_get(conn, args[1].n)->data;
-  struct chrm_rawbuf *rawbuf = buffer->shm;
+  struct chrm_wl_object *self = chrm_wl_self(conn, args);
+  struct chrm_wl_shm_pool *pool = self->data;
 
-  for (size_t i = 0; i < renderer->format_table_entries; i++) {
-    uint32_t supported_format = renderer->formats[i].drm_format;
-    if (supported_format == rawbuf->format) return 0;
+  chrm_wl_int offset = args[2].i;
+  chrm_wl_int width =  args[3].i;
+  chrm_wl_int height = args[4].i;
+  chrm_wl_int stride = args[5].i;
+  enum wl_shm_format_enum format = args[6].e;
+
+  size_t entries = renderer->api->query_formats(renderer->api_data, NULL);
+  struct chrm_format formats[entries];
+  entries = renderer->api->query_formats(renderer->api_data, formats);
+
+  int fmt_supported = 0;
+  for (size_t i = 0; i < entries; i++) {
+    uint32_t supported_format = drm_fmt_to_wl_shm_fmt(formats[i].drm_format);
+    if (supported_format == format) {
+      fmt_supported = 1;
+      break;
+    }
   }
 
-  chrm_wl_error_set_and_return(args[0].o, WL_SHM_ERROR_INVALID_FORMAT, "format not supported");
-  chrm_defer(rawbuf, defer_shm);
+  if (!fmt_supported)
+    chrm_wl_error_set_and_return(self->id, WL_SHM_ERROR_INVALID_FORMAT, "format not supported");
+
+  struct chrm_rawbuf_params params = {
+    .width = width,
+    .height = height,
+    .stride = stride,
+    .format = wl_shm_fmt_to_drm_fmt(format),
+    .offset = offset,
+    .base_ptr = pool->ptr,
+  };
+
+  struct chrm_rawbuf *rawbuf = renderer->api->texture_from_rawbuf(renderer->api_data, &params);
+  if (!rawbuf)
+    chrm_wl_error_set_and_return(self->id, WL_DISPLAY_ERROR_IMPLEMENTATION, "failed to SHM buffer import as texture");
+
+  chrm_defer(rawbuf, defer_shm, renderer);
+
+  struct chrm_wl_buffer *buffer = chrm_wl_object_get(conn, args[1].n)->data;
+  buffer->shm = rawbuf;
+
+  return 0;
 }
 
-struct chrm_renderer *chrm_renderer_init(struct chrm_output_manager *mgr) {
-  struct chrm_renderer *render = calloc(1, sizeof(struct chrm_renderer));
-  if (!render) 
+size_t chrm_renderer_query_formats(struct chrm_renderer *renderer, struct chrm_format *out) {
+  return renderer->api->query_formats(renderer->api_data, out);
+}
+
+struct chrm_gbm_buffer *chrm_renderer_create_framebuffer(
+    struct chrm_renderer *renderer, uint32_t width, int32_t height) {
+  return renderer->api->create_framebuffer(renderer->api_data, renderer->drm_fd,
+                                           renderer->gbm_device, width, height);
+}
+
+void chrm_renderer_destroy_framebuffer(struct chrm_renderer *renderer, struct chrm_gbm_buffer *buf) {
+  renderer->api->destroy_framebuffer(renderer->api_data, buf);
+}
+
+void chrm_renderer_read_pixels_into_raw(struct chrm_renderer *renderer,
+                                        struct chrm_gbm_buffer *src,
+                                        int32_t dst_x, int32_t dst_y,
+                                        uint32_t dst_w, uint32_t dst_h,
+                                        uint32_t dst_stride, void *dst) {
+  renderer->api->read_pixels_into_raw(renderer->api_data, src, dst_x, dst_y, dst_w, dst_h, dst_stride, dst);
+}
+
+
+struct chrm_renderer *chrm_renderer_init(int drm_fd) {
+  struct chrm_renderer *renderer = calloc(1, sizeof(struct chrm_renderer));
+  if (!renderer) 
     return NULL;
 
-  render->drm_fd = mgr->drm_fd;
-  render->egl = chrm_egl_init(mgr->gbm_device);
-  if (!render->egl) goto error;
+  renderer->gbm_device = gbm_create_device(drm_fd);
+  if (!renderer->gbm_device) {
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to create gbm device");
+    goto error;
+  }
 
-  render->gl = chrm_gles_init();
-  if (!render->gl) goto error;
 
-  render->formats = chrm_egl_query_formats(render->egl, &render->format_table_entries);
-  render->format_table_fd = create_format_table(render);
+  renderer->drm_fd = drm_fd;
 
-  shm_pool.create_buffer = on_shm_buffer_create;
-  wl_shm_pool_listen(&shm_pool, render);
+  char *backend_type = getenv("CHARM_RENDERER");
+  if (!backend_type || STREQ(backend_type, "opengl")) {
+default_renderer:
+    chrm_log(CHRM_LOG_INFO, "using '%s' rendering backend", backend_type ? backend_type : "opengl");
+    renderer->api = &gl_impl;
+  } else if (STREQ(backend_type, "vulkan")) {
+    if (!vk_impl.init_backend) {
+      chrm_log(CHRM_LOG_ERROR, "can't use '%s' rendering backend. Vulkan isn't installed", backend_type);
+      goto error;
+    }
 
-  linux_dmabuf.get_default_feedback = send_feedback;
-  linux_dmabuf.get_surface_feedback = send_feedback;
-  zwp_linux_dmabuf_v1_listen(&linux_dmabuf, render);
+    chrm_log(CHRM_LOG_INFO, "using '%s' rendering backend", backend_type);
+    renderer->api = &vk_impl;
+    goto default_renderer;
+  } else {
+    chrm_log(CHRM_LOG_WARNING, "invalid CHARM_RENDERER value '%s', expected 'vulkan' or 'opengl'", backend_type);
+    goto default_renderer;
+  }
 
-  linux_dmabuf_params.create = on_create;
-  linux_dmabuf_params.create_immed = on_create;
-  zwp_linux_buffer_params_v1_listen(&linux_dmabuf_params, render);
+  if (renderer->api->init_backend(&renderer->api_data, renderer) == -1) goto error;
 
-  chrm_wl_interface_support("wl_shm", on_wl_shm_bind, render);
+  renderer->wl_shm_pool.create_buffer = on_wl_shm_pool_create_buffer;
+  wl_shm_pool_listen(&renderer->wl_shm_pool, renderer);
+
+  renderer->zwp_linux_dmabuf_v1.get_default_feedback = on_zwp_linux_dmabuf_v1_get_default_feedback;
+  renderer->zwp_linux_dmabuf_v1.get_surface_feedback = on_zwp_linux_dmabuf_v1_get_surface_feedback;
+  zwp_linux_dmabuf_v1_listen(&renderer->zwp_linux_dmabuf_v1, renderer);
+
+  renderer->zwp_linux_buffer_params_v1.create = on_zwp_linux_buffer_params_v1_create;
+  renderer->zwp_linux_buffer_params_v1.create_immed = on_zwp_linux_buffer_params_v1_create_immed;
+  zwp_linux_buffer_params_v1_listen(&renderer->zwp_linux_buffer_params_v1, renderer);
+
+  chrm_wl_interface_support("wl_shm", on_wl_shm_bind, renderer);
   
-  if (render->egl->ext_support.EXT_image_dma_buf_import)
+  if (renderer->support.dma_buf)
     chrm_wl_interface_support("zwp_linux_dmabuf_v1", NULL, NULL);
 
-  return render;
+  return renderer;
 
 error:
-  chrm_renderer_free(render);
+  chrm_renderer_free(renderer);
   return NULL;
 }
 
-void chrm_renderer_free(struct chrm_renderer *render) {
-  if (render->egl) chrm_egl_free(render->egl);
-  if (render->gl)  chrm_gles_free(render->gl);
+void chrm_renderer_free(struct chrm_renderer *renderer) {
+  renderer->api->free_backend(renderer->api_data);
+  if (renderer->gbm_device) gbm_device_destroy(renderer->gbm_device);
 
-  if (render->formats)    free(render->formats);
-
-  free(render);
+  free(renderer);
 }

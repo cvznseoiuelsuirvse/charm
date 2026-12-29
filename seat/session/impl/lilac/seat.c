@@ -8,7 +8,7 @@
 
 #include "util/log.h"
 
-struct diazepam_backend {
+struct lilac_backend {
   int fd;
   struct chrm_session_seat_listener *listener;
   void *listener_data;
@@ -16,10 +16,10 @@ struct diazepam_backend {
 
 static int server_connect() {
   struct sockaddr_un sock_addr;
-  int fd = socket(AF_UNIX, DIAZEPAM_SOCKET_FLAGS, 0);
+  int fd = socket(AF_UNIX, LILAC_SOCKET_FLAGS, 0);
   memset(&sock_addr, 0, sizeof(sock_addr));
   sock_addr.sun_family = AF_UNIX;
-  snprintf(sock_addr.sun_path, sizeof(sock_addr.sun_path), "%s", DIAZEPAM_SOCKET_PATH);
+  snprintf(sock_addr.sun_path, sizeof(sock_addr.sun_path), "%s", LILAC_SOCKET_PATH);
 
   if (connect(fd, (struct sockaddr *)&sock_addr, sizeof(sock_addr)) < 0) {
     chrm_log_errno(CHRM_LOG_ERROR, "failed to connect to the socket");
@@ -32,7 +32,7 @@ static int seat_open(void **backend, struct chrm_session_seat_listener *listener
   int fd = server_connect();
   if (fd < 0) return -1;
 
-  struct diazepam_backend *_backend = calloc(1, sizeof(*_backend));
+  struct lilac_backend *_backend = calloc(1, sizeof(*_backend));
   if (!_backend) {
     chrm_log(CHRM_LOG_ERROR, "calloc failed");
     return -1;
@@ -42,8 +42,8 @@ static int seat_open(void **backend, struct chrm_session_seat_listener *listener
   _backend->listener = listener;
   _backend->listener_data = listener_data;
 
-  struct diazepam_msg msg = {0};
-  msg.header.op = DIAZEPAM_MSG_OPEN_SEAT;
+  struct lilac_msg msg = {0};
+  msg.header.op = LILAC_MSG_OPEN_SEAT;
 
   if (sock_send(fd, &msg) < 0) {
     chrm_log_errno(CHRM_LOG_ERROR, "failed to open seat");
@@ -60,34 +60,34 @@ error_seat:
 }
 
 static void seat_close(void *backend) {
-  struct diazepam_backend *b = backend;
+  struct lilac_backend *b = backend;
 
-  struct diazepam_msg msg = {0};
-  msg.header.op = DIAZEPAM_MSG_CLOSE_SEAT;
+  struct lilac_msg msg = {0};
+  msg.header.op = LILAC_MSG_CLOSE_SEAT;
   sock_send(b->fd, &msg);
   free(backend);
 }
 
 static int seat_dispatch(void *backend) {
-  struct diazepam_backend *b = backend;
+  struct lilac_backend *b = backend;
 
-  struct diazepam_msg msg;
+  struct lilac_msg msg;
   sock_recv(b->fd, &msg);
 
   switch (msg.header.op) {
-    case DIAZEPAM_MSG_ENABLE_SEAT: 
+    case LILAC_MSG_ENABLE_SEAT: 
       if (b->listener->seat_enable)
         b->listener->seat_enable(NULL, b->listener_data);
       chrm_log(CHRM_LOG_DEBUG, "seat enabled");
       return 0;
 
-    case DIAZEPAM_MSG_DISABLE_SEAT: 
+    case LILAC_MSG_DISABLE_SEAT: 
       if (b->listener->seat_disable)
         b->listener->seat_disable(NULL, b->listener_data);
       chrm_log(CHRM_LOG_DEBUG, "seat disabled");
       return 0;
 
-    case DIAZEPAM_MSG_ERROR: 
+    case LILAC_MSG_ERROR: 
       chrm_log(CHRM_LOG_ERROR, "%s", msg.body);
       return -1;
 
@@ -98,14 +98,14 @@ static int seat_dispatch(void *backend) {
 }
 
 static int seat_open_device(void *backend, const char *path, int *fd) {
-  struct diazepam_backend *b = backend;
+  struct lilac_backend *b = backend;
 
-  struct diazepam_msg msg = {0};
-  msg.header.op = DIAZEPAM_MSG_OPEN_DEVICE;
+  struct lilac_msg msg = {0};
+  msg.header.op = LILAC_MSG_OPEN_DEVICE;
   msg.header.body_size = strlen(path) + 1;
   snprintf(msg.body, sizeof(msg.body), "%s", path);
 
-  struct diazepam_msg resp;
+  struct lilac_msg resp;
   if (sock_send_recv(b->fd, &msg, &resp)) {
     chrm_log_errno(CHRM_LOG_ERROR, "failed to open device %s", path);
     return -1;
@@ -116,14 +116,14 @@ static int seat_open_device(void *backend, const char *path, int *fd) {
 }
 
 static int seat_close_device(void *backend, int id) {
-  struct diazepam_backend *b = backend;
+  struct lilac_backend *b = backend;
 
-  struct diazepam_msg msg = {0};
-  msg.header.op = DIAZEPAM_MSG_CLOSE_DEVICE;
+  struct lilac_msg msg = {0};
+  msg.header.op = LILAC_MSG_CLOSE_DEVICE;
   msg.header.body_size = sizeof(id);
   *(int *)msg.body = id;
 
-  struct diazepam_msg resp;
+  struct lilac_msg resp;
   if (sock_send_recv(b->fd, &msg, &resp)) {
     chrm_log_errno(CHRM_LOG_ERROR, "failed to close device %d", id);
     return -1;
@@ -134,19 +134,19 @@ static int seat_close_device(void *backend, int id) {
 
 
 static int seat_get_fd(void *backend) {
-  struct diazepam_backend *b = backend;
+  struct lilac_backend *b = backend;
   return b->fd;
 }
 
 static int seat_switch_vt(void *backend, int vt) {
-  struct diazepam_backend *b = backend;
-  struct diazepam_msg msg = {0};
+  struct lilac_backend *b = backend;
+  struct lilac_msg msg = {0};
 
-  msg.header.op = DIAZEPAM_MSG_SWITCH_TO;
+  msg.header.op = LILAC_MSG_SWITCH_TO;
   msg.header.body_size = sizeof(vt);
   *(int *)msg.body = vt;
 
-  struct diazepam_msg resp;
+  struct lilac_msg resp;
   if (sock_send_recv(b->fd, &msg, &resp)) {
     chrm_log(CHRM_LOG_ERROR, "failed to switch to fd %d", vt);
     return -1;
@@ -155,7 +155,7 @@ static int seat_switch_vt(void *backend, int vt) {
   return 0;
 }
 
-const struct chrm_session_seat_impl diazepam_impl = {
+const struct chrm_session_seat_impl lilac_impl = {
   .open = seat_open,
   .close = seat_close,
   .open_device = seat_open_device,

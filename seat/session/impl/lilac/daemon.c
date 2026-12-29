@@ -21,13 +21,13 @@ static uint32_t __dev_id = 1;
 #define __DRM_SET_MASTER  0x641e
 #define __DRM_DROP_MASTER 0x641f
 
-struct diazepam_device {
+struct lilac_device {
   int fd;
   uint32_t id;
   int is_drm;
 };
 
-struct diazepam_client {
+struct lilac_client {
   int fd;
   int vt;
   int vt_fd;
@@ -35,7 +35,7 @@ struct diazepam_client {
   chrm_list *devices;
 };
 
-struct diazepam_server {
+struct lilac_server {
   int fd;
   int cur_vt;
   struct chrm_event_loop *event_loop;
@@ -44,14 +44,14 @@ struct diazepam_server {
 };
 
 static void cleanup(int code, void *userdata) {
-  struct diazepam_server *serv = userdata;
+  struct lilac_server *serv = userdata;
 
   if (serv->fd) {
-    unlink(DIAZEPAM_SOCKET_PATH);
+    unlink(LILAC_SOCKET_PATH);
     close(serv->fd);
   }
   if (serv->clients) {
-    struct diazepam_client *c;
+    struct lilac_client *c;
     chrm_list_for_each(serv->clients, c) {
       vt_enable(c->vt_fd);
       chrm_list_destroy(c->devices);
@@ -63,22 +63,22 @@ static void cleanup(int code, void *userdata) {
 }
 
 static void send_ack(int client_fd) {
-  struct diazepam_msg msg = {0};
-  msg.header.op = DIAZEPAM_MSG_ACK;
+  struct lilac_msg msg = {0};
+  msg.header.op = LILAC_MSG_ACK;
   assert(sock_send(client_fd, &msg) >= 0);
 }
 
-static void seat_enable(struct diazepam_server *serv, int client_fd, int vt) {
-  struct diazepam_msg send_msg = {0};
-  send_msg.header.op = DIAZEPAM_MSG_ENABLE_SEAT;
+static void seat_enable(struct lilac_server *serv, int client_fd, int vt) {
+  struct lilac_msg send_msg = {0};
+  send_msg.header.op = LILAC_MSG_ENABLE_SEAT;
 
   serv->cur_vt = vt;
   sock_send(client_fd, &send_msg);
 }
 
 static void seat_disable(int client_fd) {
-  struct diazepam_msg send_msg = {0};
-  send_msg.header.op = DIAZEPAM_MSG_DISABLE_SEAT;
+  struct lilac_msg send_msg = {0};
+  send_msg.header.op = LILAC_MSG_DISABLE_SEAT;
 
   sock_send(client_fd, &send_msg);
 
@@ -100,10 +100,10 @@ static inline int drm_drop_master(int fd) {
   return drm_ioctl(fd, __DRM_DROP_MASTER);
 }
 
-static int drm_activate_master(struct diazepam_server *serv, int vt) {
-  struct diazepam_client *c;
+static int drm_activate_master(struct lilac_server *serv, int vt) {
+  struct lilac_client *c;
   chrm_list_for_each(serv->clients, c) {
-    struct diazepam_device *d;
+    struct lilac_device *d;
     chrm_list_for_each(c->devices, d) {
       if (d->is_drm) {
         int req = c->vt == vt ? drm_set_master(d->fd) : drm_drop_master(d->fd);
@@ -114,16 +114,16 @@ static int drm_activate_master(struct diazepam_server *serv, int vt) {
   return 0;
 }
 
-static struct diazepam_client *get_client_from_fd(struct diazepam_server *serv, int fd) {
-  struct diazepam_client *c;
+static struct lilac_client *get_client_from_fd(struct lilac_server *serv, int fd) {
+  struct lilac_client *c;
   chrm_list_for_each(serv->clients, c) {
     if (fd == c->fd) return c;
   }
   return NULL;
 }
 
-static void open_device(struct diazepam_server *serv, int client_fd, struct diazepam_msg *msg) {
-  struct diazepam_client *client = get_client_from_fd(serv, client_fd);
+static void open_device(struct lilac_server *serv, int client_fd, struct lilac_msg *msg) {
+  struct lilac_client *client = get_client_from_fd(serv, client_fd);
   if (!client) {
     sock_send_error(client_fd, "no clients registered with fd %d", client_fd);
     return;
@@ -154,13 +154,13 @@ static void open_device(struct diazepam_server *serv, int client_fd, struct diaz
     return;
   }
 
-  struct diazepam_msg send_msg = {0};
+  struct lilac_msg send_msg = {0};
   send_msg.fd = fd;
-  send_msg.header.op = DIAZEPAM_MSG_ACK;
+  send_msg.header.op = LILAC_MSG_ACK;
   *(uint32_t *)send_msg.body = __dev_id;
   send_msg.header.body_size = sizeof(__dev_id);
 
-  struct diazepam_device d = {
+  struct lilac_device d = {
     .fd = fd,
     .id = __dev_id++,
     .is_drm = is_drm,
@@ -171,20 +171,20 @@ static void open_device(struct diazepam_server *serv, int client_fd, struct diaz
   sock_send(client_fd, &send_msg);
 }
 
-static void close_device(struct diazepam_server *serv, int client_fd, struct diazepam_msg *msg) {
-  struct diazepam_client *client = get_client_from_fd(serv, client_fd);
+static void close_device(struct lilac_server *serv, int client_fd, struct lilac_msg *msg) {
+  struct lilac_client *client = get_client_from_fd(serv, client_fd);
   if (!client) {
       sock_send_error(client_fd, "no clients registered with fd %d", client_fd);
       return;
   }
 
   uint32_t id = *(uint32_t *)msg->body;
-  struct diazepam_device *d;
+  struct lilac_device *d;
   chrm_list_for_each(client->devices, d) {
     if (d->id == id) {
       close(d->fd);
       client->n_devices--;
-      chrm_list_remove(&client->devices, d);
+      chrm_list_remove(client->devices, d);
       send_ack(client_fd);
       return;
     }
@@ -193,11 +193,12 @@ static void close_device(struct diazepam_server *serv, int client_fd, struct dia
   sock_send_error(client_fd, "invalid fd");
 }
 
-static void switch_to(struct diazepam_server *serv, int client_fd, struct diazepam_msg *msg) {
+static void switch_to(struct lilac_server *serv, int client_fd, struct lilac_msg *msg) {
   int vt = *(int *)msg->body;
 
-  struct diazepam_client *target = NULL;
-  struct diazepam_client *c;
+  struct lilac_client *target = NULL;
+  struct lilac_client *c;
+
   chrm_list_for_each(serv->clients, c) {
     if (c->vt == vt) {
       vt_disable(c->vt_fd);
@@ -213,7 +214,7 @@ static void switch_to(struct diazepam_server *serv, int client_fd, struct diazep
   send_ack(client_fd);
 }
 
-static void vt_ack(struct diazepam_server *serv, struct diazepam_client *client, int acquire) {
+static void vt_ack(struct lilac_server *serv, struct lilac_client *client, int acquire) {
   int ret;
   if (acquire) {
     seat_enable(serv, client->fd, client->vt);
@@ -234,10 +235,10 @@ static void vt_ack(struct diazepam_server *serv, struct diazepam_client *client,
 
 static void on_vt_release(int sig, void *userdata) {
   chrm_log(CHRM_LOG_DEBUG, __PRETTY_FUNCTION__);
-  struct diazepam_server *serv = userdata;
+  struct lilac_server *serv = userdata;
   int cur_vt = vt_get_current_num();
 
-  struct diazepam_client *client;
+  struct lilac_client *client;
   chrm_list_for_each(serv->clients, client) {
     if (client->vt == cur_vt) vt_ack(serv, client, 0);
   }
@@ -245,20 +246,20 @@ static void on_vt_release(int sig, void *userdata) {
 
 static void on_vt_activate(int sig, void *userdata) {
   chrm_log(CHRM_LOG_DEBUG, __PRETTY_FUNCTION__);
-  struct diazepam_server *serv = userdata;
+  struct lilac_server *serv = userdata;
   int cur_vt = vt_get_current_num();
 
-  struct diazepam_client *client;
+  struct lilac_client *client;
   chrm_list_for_each(serv->clients, client) {
     if (client->vt == cur_vt) vt_ack(serv, client, 1);
   }
 }
 
-static void open_seat(struct diazepam_server *serv, int client_fd, struct diazepam_msg *msg) {
+static void open_seat(struct lilac_server *serv, int client_fd, struct lilac_msg *msg) {
   int vt = vt_get_current_num();
   chrm_log(CHRM_LOG_DEBUG, "current vt number: %d", vt);
 
-  struct diazepam_client *c;
+  struct lilac_client *c;
   chrm_list_for_each(serv->clients, c) {
     if (c->vt == vt) {
       sock_send_error(client_fd, "there is already a client using vt %d", vt);
@@ -277,7 +278,7 @@ static void open_seat(struct diazepam_server *serv, int client_fd, struct diazep
     goto err;
   }
 
-  struct diazepam_client new_client = {
+  struct lilac_client new_client = {
     .fd = client_fd,
     .vt = vt,
     .vt_fd = vt_fd,
@@ -293,8 +294,8 @@ err:
 
 };
 
-static void close_seat(struct diazepam_server *serv, int client_fd) {
-  struct diazepam_client *client = get_client_from_fd(serv, client_fd);
+static void close_seat(struct lilac_server *serv, int client_fd) {
+  struct lilac_client *client = get_client_from_fd(serv, client_fd);
   if (!client) {
     sock_send_error(client_fd, "no clients registered with fd %d", client_fd);
     return;
@@ -303,18 +304,18 @@ static void close_seat(struct diazepam_server *serv, int client_fd) {
   vt_enable(client->vt_fd);
   close(client->vt_fd);
 
-  struct diazepam_device *d;
+  struct lilac_device *d;
   chrm_list_for_each(client->devices, d)
     if (d->is_drm) drm_drop_master(d->fd);
 
   chrm_list_destroy(client->devices);
-  chrm_list_remove(&serv->clients, client);
+  chrm_list_remove(serv->clients, client);
 
 }
 
-CHRM_EVENT_CALLBACK diazepam_client_callback(struct chrm_event_loop *loop, int fd, void *userdata) {
-  struct diazepam_server *serv = userdata;
-  struct diazepam_msg msg;
+CHRM_EVENT_CALLBACK lilac_client_callback(struct chrm_event_loop *loop, int fd, void *userdata) {
+  struct lilac_server *serv = userdata;
+  struct lilac_msg msg;
   int n = sock_recv(fd, &msg);
   if (n <= 0) {
     close_seat(serv, fd);
@@ -322,23 +323,23 @@ CHRM_EVENT_CALLBACK diazepam_client_callback(struct chrm_event_loop *loop, int f
   }
 
   switch (msg.header.op) {
-    case DIAZEPAM_MSG_OPEN_SEAT:
+    case LILAC_MSG_OPEN_SEAT:
       open_seat(serv, fd, &msg);
       break;
 
-    case DIAZEPAM_MSG_CLOSE_SEAT:
+    case LILAC_MSG_CLOSE_SEAT:
       close_seat(serv, fd);
       break;
 
-    case DIAZEPAM_MSG_OPEN_DEVICE:
+    case LILAC_MSG_OPEN_DEVICE:
       open_device(serv, fd, &msg);
       break;
 
-    case DIAZEPAM_MSG_CLOSE_DEVICE:
+    case LILAC_MSG_CLOSE_DEVICE:
       close_device(serv, fd, &msg);
       break;
 
-    case DIAZEPAM_MSG_SWITCH_TO:
+    case LILAC_MSG_SWITCH_TO:
       switch_to(serv, fd, &msg);
       break;
   }
@@ -355,7 +356,7 @@ CHRM_EVENT_CALLBACK seat_server_callback(struct chrm_event_loop *loop, int fd, v
     chrm_log(CHRM_LOG_WARNING, "failed to set client fd to non-blocking");
   }
 
-  if (chrm_event_loop_add(loop, client_fd, diazepam_client_callback, userdata, NULL) == -1) {
+  if (chrm_event_loop_add(loop, client_fd, lilac_client_callback, userdata, NULL) == -1) {
     chrm_log(CHRM_LOG_ERROR, "chrm_event_loop_add failed");
     return CHRM_EVENT_ERROR_FATAL;
   }
@@ -369,11 +370,11 @@ int main() {
   cfg.color = 1;
   chrm_log_setup(&cfg);
 
-  struct diazepam_server serv;
+  struct lilac_server serv;
                                                                   
   serv.clients = chrm_list_new();
 
-  serv.fd = socket(AF_UNIX, DIAZEPAM_SOCKET_FLAGS, 0);
+  serv.fd = socket(AF_UNIX, LILAC_SOCKET_FLAGS, 0);
   if (serv.fd == -1) {
     chrm_log_errno(CHRM_LOG_ERROR, "socket failed");
     goto error_socket;
@@ -381,7 +382,7 @@ int main() {
 
   struct sockaddr_un sock_addr = {0};
   sock_addr.sun_family = AF_UNIX;
-  snprintf(sock_addr.sun_path, sizeof(sock_addr.sun_path), DIAZEPAM_SOCKET_PATH);
+  snprintf(sock_addr.sun_path, sizeof(sock_addr.sun_path), LILAC_SOCKET_PATH);
 
   if (bind(serv.fd, (struct sockaddr *)&sock_addr, sizeof(sock_addr)) == -1) {
     chrm_log_errno(CHRM_LOG_ERROR, "bind failed");
@@ -405,11 +406,11 @@ int main() {
     goto error;
   }
 
-  if (chmod(DIAZEPAM_SOCKET_PATH, 0770) == -1) {
+  if (chmod(LILAC_SOCKET_PATH, 0770) == -1) {
     chrm_log_errno(CHRM_LOG_ERROR, "socket chmod failed");
     goto error;
   }
-  if (chown(DIAZEPAM_SOCKET_PATH, getuid(), grp->gr_gid) == -1) {
+  if (chown(LILAC_SOCKET_PATH, getuid(), grp->gr_gid) == -1) {
     chrm_log_errno(CHRM_LOG_ERROR, "socket chown failed");
     goto error;
   }

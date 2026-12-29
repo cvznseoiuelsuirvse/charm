@@ -6,7 +6,7 @@
 #include "output/drm/syncobj.h"
 #include "output/drm/util.h"
 
-static void defer_destroy_syncobj(void *data) {
+static void defer_destroy_syncobj(void *data, void *userdata) {
   struct chrm_drm_sync_object *syncobj = data;
   if (syncobj->handle)
     drm_call(drmSyncobjDestroy, out, syncobj->drm_fd, syncobj->handle);
@@ -29,7 +29,7 @@ struct chrm_drm_sync_object *chrm_drm_sync_object_create(int drm_fd) {
   syncobj->drm_fd = drm_fd;
   drm_call(drmSyncobjCreate, error, syncobj->drm_fd, 0, &syncobj->handle);
 
-  chrm_defer(syncobj, defer_destroy_syncobj);
+  chrm_defer(syncobj, defer_destroy_syncobj, NULL);
 
   return syncobj;
 
@@ -48,7 +48,7 @@ struct chrm_drm_sync_object *chrm_drm_sync_object_import(int drm_fd, int obj_fd)
   syncobj->drm_fd = drm_fd;
   drm_call(drmSyncobjFDToHandle, error, syncobj->drm_fd, obj_fd, &syncobj->handle);
 
-  chrm_defer(syncobj, defer_destroy_syncobj);
+  chrm_defer(syncobj, defer_destroy_syncobj, NULL);
   return syncobj;
 
 error:

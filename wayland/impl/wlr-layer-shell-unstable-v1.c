@@ -139,7 +139,7 @@ int zwlr_layer_surface_v1_set_keyboard_interactivity(struct chrm_wl_connection *
 int zwlr_layer_surface_v1_ack_configure(struct chrm_wl_connection *conn, chrm_wl_args args) {
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
   struct chrm_zwlr_layer_surface *layer_surface = self->data;
-  layer_surface->ack_configure = args[1].u;
+  layer_surface->configures[CHRM_ZWLR_LAYER_SURFACE_CONFIGURE_ACK_CONFIGURE] = args[1].u;
   return 0;
 }
 

@@ -5,9 +5,11 @@
 #include <sys/timerfd.h>
 #include <unistd.h>
 
-#include "util/helpers.h"
 #include "cursor/cursor.h"
 #include "cursor/xcursor.h"
+#include "cursor/fallback-cursor.h"
+
+#include "util/helpers.h"
 #include "util/log.h"
 #include "util/helpers.h"
 
@@ -81,13 +83,11 @@ get_shapes:
     }
   }
 
-  snprintf(cur->theme, sizeof(cur->theme), "%s", name);
   closedir(dir);
   return shapes;
 }
 
 static uint32_t read_dir(struct chrm_cursor *cur, const char *path, const char *target) {
-  chrm_log(CHRM_LOG_DEBUG, "reading %s to find '%s'", path, target);
   uint32_t shapes = 0;
 
   DIR *dir = opendir(path);
@@ -106,37 +106,60 @@ static uint32_t read_dir(struct chrm_cursor *cur, const char *path, const char *
 }
 
 static int load_cursor_theme(struct chrm_cursor *cur, const char *theme) {
-  const char *sys_icons_dir = "/usr/share/icons";
-  char local_icons_dir[256];
+  uint32_t shapes = 0;
 
-  const char *homepath = getenv("HOME");
-  if (!homepath) {
-    chrm_log(CHRM_LOG_ERROR, "couldn't get 'HOME' env var");
-    return 1;
+  const char *default_dir = "/usr/share/icons";
+  char user_dir[256];
+
+  const char *home;
+  GET_HOME(home);
+
+  char *xcursor_path = getenv("XCURSOR_PATH");
+  char *xdg_data_path = getenv("XDG_DATA_DIRS");
+
+  char *token;
+
+  if (xcursor_path) {
+    while((token = strsep(&xcursor_path, ":")))
+      if ((shapes = read_dir(cur, token, theme))) { 
+        snprintf(cur->dir, sizeof(cur->dir), "%s", token);
+        goto out; 
+      }
   }
-  snprintf(local_icons_dir, sizeof(local_icons_dir), "%s/.local/share/icons", homepath);
+  chrm_log(CHRM_LOG_DEBUG, "'%s' was not found in XCURSOR_PATH", theme);
 
-  uint32_t shapes;
-  if ((shapes = read_dir(cur, local_icons_dir, theme))) { 
-    cur->dir = _CUR_LOCAL_DIR;
+  if (xdg_data_path) {
+    char p[256];
+    while((token = strsep(&xdg_data_path, ":"))) {
+      snprintf(p, sizeof(p), "%s/icons", token);
+      if ((shapes = read_dir(cur, p, theme))) { 
+        snprintf(cur->dir, sizeof(cur->dir), "%s", p);
+        goto out; 
+      }
+    }
+  }
+  chrm_log(CHRM_LOG_DEBUG, "'%s' was not found in XDG_DATA_DIRS", theme);
+
+  snprintf(user_dir, sizeof(user_dir), "%s/.local/share/icons", home);
+  if ((shapes = read_dir(cur, user_dir, theme))) { 
+    snprintf(cur->dir, sizeof(cur->dir), "%s/.local/share/icons", home);
     goto out; 
   }
-  chrm_log(CHRM_LOG_DEBUG, "'%s' not found in %s", theme, local_icons_dir);
+  chrm_log(CHRM_LOG_DEBUG, "'%s' was not found in %s", theme, user_dir);
 
-  if ((shapes = read_dir(cur, sys_icons_dir, theme))) {
-    cur->dir = _CUR_SYS_DIR;
-    goto out;
+  if ((shapes = read_dir(cur, default_dir, theme))) { 
+    snprintf(cur->dir, sizeof(cur->dir), "%s", default_dir);
+    goto out; 
   }
-  chrm_log(CHRM_LOG_DEBUG, "'%s' not found in %s", theme, sys_icons_dir);
+  chrm_log(CHRM_LOG_DEBUG, "'%s' was not found in %s", theme, default_dir);
 
-  chrm_log(CHRM_LOG_INFO, "couldn't find '%s' cursor theme. loading default");
-  shapes = read_cursor_dir(cur, sys_icons_dir, "default");
-  if (!shapes)
-    return 1;
-
-  cur->dir = _CUR_SYS_DIR;
+  chrm_log(CHRM_LOG_WARNING, "'%s' cursor theme was not found anywhere. fallback cursor will be used", theme);
+  cur->shapes |= ENUM_FLAG(CHRM_CURSOR_DEFAULT);
+  cur->size = FALLBACK_CURSOR_WIDTH;
+  return 0;
 
 out:
+  snprintf(cur->theme, sizeof(cur->theme), "%s", theme);
   cur->shapes = shapes;
   return 0;
 }
@@ -157,6 +180,35 @@ static void unset_timer(int fd) {
   t.it_interval.tv_sec  = 0;
   t.it_interval.tv_nsec = 0;
   timerfd_settime(fd, 0, &t, NULL);
+}
+
+static int load_fallback_cursor(struct chrm_cursor *cur) {
+  cur->frame = calloc(1, sizeof(*cur->frame));
+
+  if (!cur->frame) {
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to allocate chrm_cursor_frame");
+    return 1;
+  }
+  cur->frame->hot_x = FALLBACK_CURSOR_HOT_X;
+  cur->frame->hot_y = FALLBACK_CURSOR_HOT_Y;
+
+  cur->frame->image = calloc(cur->max_size * cur->max_size, 4);
+  if (!cur->frame->image) {
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to allocate chrm_cursor_frame->image");
+    free(cur->frame);
+    return 1;
+  }
+
+  uint32_t w = MIN(FALLBACK_CURSOR_WIDTH,  cur->max_size);
+  uint32_t h = MIN(FALLBACK_CURSOR_HEIGHT, cur->max_size);
+  for (uint32_t y = 0; y < h; y++)
+    for (uint32_t x = 0; x < w; x++)
+      cur->frame->image[y * cur->max_size + x] = fallback_cursor[y * FALLBACK_CURSOR_WIDTH + x];
+
+  cur->frames_n = 1;
+  cur->frame->cur = cur;
+  cur->frame->next = NULL;
+  return 0;
 }
 
 CHRM_EVENT_CALLBACK on_frame_swap(struct chrm_event_loop *loop, int fd, void *userdata) {
@@ -197,7 +249,7 @@ int chrm_cursor_load(struct chrm_cursor *cur, const char *theme, size_t size) {
   return 0;
 
 load_error:
-  cur->impl->free(cur, cur->impl->userdata);
+  cur->impl->free(cur, cur->impl->data);
   cur->impl->data = NULL;
 
 error:
@@ -211,14 +263,22 @@ int chrm_cursor_set_shape(struct chrm_cursor *cur, enum chrm_cursor_shape shape)
     return 0;
   }
 
+  // no point in setting the same shape
+  if (cur->shape == shape) return 0;
+
   cur->shape = shape;
 
   if (cur->frame) {
     unset_timer(cur->timer_fd);
-    chrm_xcursor_unload_image(cur);
+    chrm_xcursor_unload_shape(cur);
   }
 
-  if (chrm_xcursor_load_image(cur)) return 1;
+  if (*cur->dir) {
+    if (chrm_xcursor_load_shape(cur)) return 1;
+  } else {
+    chrm_log(CHRM_LOG_DEBUG, "loading fallback cursor");
+    if (load_fallback_cursor(cur)) return 1;
+  }
 
   if (cursor_write(cur, cur->frame->image, cur->max_size * cur->max_size * 4)) goto error;
 
@@ -247,7 +307,7 @@ int chrm_cursor_set_shape(struct chrm_cursor *cur, enum chrm_cursor_shape shape)
   return 0;
 
 error:
-  chrm_xcursor_unload_image(cur);
+  chrm_xcursor_unload_shape(cur);
   return 1;
 }
 
@@ -287,14 +347,24 @@ struct chrm_cursor *chrm_cursor_init(struct chrm_output_manager *mgr, struct chr
   } else {
 hw:
     cur->impl = &hw_impl;
-    cur->impl->userdata = mgr;
+    cur->impl->userdata = mgr->renderer;
   }
 
   return cur;
 }
 
 void chrm_cursor_free(struct chrm_cursor *cur) {
-  if (cur->frame) chrm_xcursor_unload_image(cur);
+  if (cur->frame) {
+    if (*cur->dir) chrm_xcursor_unload_shape(cur);
+    else {
+      free(cur->frame->image);
+      free(cur->frame);
+    }
+
+    cur->frames_n = 0;
+    cur->frame = NULL;
+  }
+
   if (cur->impl->data) cur->impl->free(cur, cur->impl->data);
   free(cur);
 }

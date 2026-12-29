@@ -3,6 +3,7 @@
 #include <xf86drm.h>
 #include <xf86drmMode.h>
 
+#include "render/renderer.h"
 #include "cursor/cursor.h"
 #include "util/log.h"
 
@@ -58,25 +59,24 @@ void hw_free(struct chrm_cursor *cursor, void *data) {
 }
 
 int hw_create(struct chrm_cursor *cur, void **data, void *userdata) {
-  struct chrm_output_manager *mgr = userdata;
-  struct hw_data *d = *data;
-  d = calloc(1, sizeof(*d));
+  struct chrm_renderer *renderer = userdata;
+  struct hw_data *d = calloc(1, sizeof(*d));
   if (!d) {
     chrm_log_errno(CHRM_LOG_ERROR, "failed to allocate data for hardware cursor");
     return 1;
   }
 
-  d->drm_fd = mgr->drm_fd;
+  d->drm_fd = renderer->drm_fd;
 
-  if (drmGetCap(mgr->drm_fd, DRM_CAP_CURSOR_WIDTH, &cur->max_size) != 0) cur->max_size = cur->size;
-  if (drmGetCap(mgr->drm_fd, DRM_CAP_CURSOR_HEIGHT, &cur->max_size) != 0) cur->max_size = cur->size;
+  if (drmGetCap(renderer->drm_fd, DRM_CAP_CURSOR_WIDTH, &cur->max_size) != 0) cur->max_size = cur->size;
+  if (drmGetCap(renderer->drm_fd, DRM_CAP_CURSOR_HEIGHT, &cur->max_size) != 0) cur->max_size = cur->size;
   
   if (cur->max_size < cur->size) {
     chrm_log(CHRM_LOG_WARNING, "requested cursor size is too big. using %d", cur->max_size);
     cur->size = cur->max_size;
   }
 
-  d->gbm_bo = gbm_bo_create(mgr->gbm_device, cur->max_size, cur->max_size,
+  d->gbm_bo = gbm_bo_create(renderer->gbm_device, cur->max_size, cur->max_size,
       GBM_FORMAT_ARGB8888, GBM_BO_USE_CURSOR | GBM_BO_USE_WRITE);
 
   if (!d->gbm_bo) {

@@ -12,33 +12,33 @@
 
 static const char *op_to_string(int op) {
   switch (op) {
-  case DIAZEPAM_MSG_ACK:
-    return "DIAZEPAM_MSG_ACK";
-  case DIAZEPAM_MSG_OPEN_SEAT:
-    return "DIAZEPAM_MSG_OPEN_SEAT";
-  case DIAZEPAM_MSG_CLOSE_SEAT:
-    return "DIAZEPAM_MSG_CLOSE_SEAT";
-  case DIAZEPAM_MSG_OPEN_DEVICE:
-    return "DIAZEPAM_MSG_OPEN_DEVICE";
-  case DIAZEPAM_MSG_CLOSE_DEVICE:
-    return "DIAZEPAM_MSG_CLOSE_DEVICE";
-  case DIAZEPAM_MSG_ENABLE_SEAT:
-    return "DIAZEPAM_MSG_ENABLE_SEAT";
-  case DIAZEPAM_MSG_DISABLE_SEAT:
-    return "DIAZEPAM_MSG_DISABLE_SEAT";
-  case DIAZEPAM_MSG_SWITCH_TO:
-    return "DIAZEPAM_MSG_SWITCH_TO";
-  case DIAZEPAM_MSG_ERROR:
-    return "DIAZEPAM_MSG_ERROR";
+  case LILAC_MSG_ACK:
+    return "LILAC_MSG_ACK";
+  case LILAC_MSG_OPEN_SEAT:
+    return "LILAC_MSG_OPEN_SEAT";
+  case LILAC_MSG_CLOSE_SEAT:
+    return "LILAC_MSG_CLOSE_SEAT";
+  case LILAC_MSG_OPEN_DEVICE:
+    return "LILAC_MSG_OPEN_DEVICE";
+  case LILAC_MSG_CLOSE_DEVICE:
+    return "LILAC_MSG_CLOSE_DEVICE";
+  case LILAC_MSG_ENABLE_SEAT:
+    return "LILAC_MSG_ENABLE_SEAT";
+  case LILAC_MSG_DISABLE_SEAT:
+    return "LILAC_MSG_DISABLE_SEAT";
+  case LILAC_MSG_SWITCH_TO:
+    return "LILAC_MSG_SWITCH_TO";
+  case LILAC_MSG_ERROR:
+    return "LILAC_MSG_ERROR";
   default:
     return "UNKNOWN";
   }
 }
 
 
-int sock_send(int fd, struct diazepam_msg *msg) {
-  struct diazepam_msg_header header = msg->header;
-  size_t buffer_size = DIAZEPAM_HEADER_SIZE + header.body_size;
+int sock_send(int fd, struct lilac_msg *msg) {
+  struct lilac_msg_header header = msg->header;
+  size_t buffer_size = LILAC_HEADER_SIZE + header.body_size;
   chrm_log(CHRM_LOG_DEBUG, "-> %s", op_to_string(msg->header.op));
 
   if (msg->fd > 0) {
@@ -66,7 +66,7 @@ int sock_send(int fd, struct diazepam_msg *msg) {
   return send(fd, msg, buffer_size, MSG_NOSIGNAL);
 }
 
-int sock_recv(int fd, struct diazepam_msg *msg) {
+int sock_recv(int fd, struct lilac_msg *msg) {
   char cmsg[CMSG_SPACE(sizeof(int))];
 
   struct iovec e[1];
@@ -98,8 +98,8 @@ int sock_send_error(int fd, const char *fmt, ...) {
   va_list args;
   va_start(args, fmt);
 
-  struct diazepam_msg msg = {0};
-  msg.header.op = DIAZEPAM_MSG_ERROR;
+  struct lilac_msg msg = {0};
+  msg.header.op = LILAC_MSG_ERROR;
   vsnprintf(msg.body, sizeof(msg.body), fmt, args);
   msg.header.body_size = strlen(msg.body);
 
@@ -108,7 +108,7 @@ int sock_send_error(int fd, const char *fmt, ...) {
   return ret;
 }
 
-int sock_send_recv(int fd, struct diazepam_msg *msg, struct diazepam_msg *resp) {
+int sock_send_recv(int fd, struct lilac_msg *msg, struct lilac_msg *resp) {
   if (sock_send(fd, msg) < 0) {
     chrm_log_errno(CHRM_LOG_ERROR, "failed to send %s message", op_to_string(msg->header.op));
     return -1;
@@ -119,7 +119,7 @@ int sock_send_recv(int fd, struct diazepam_msg *msg, struct diazepam_msg *resp) 
     return -1;
   }
 
-  if (resp->header.op == DIAZEPAM_MSG_ERROR) {
+  if (resp->header.op == LILAC_MSG_ERROR) {
     chrm_log(CHRM_LOG_ERROR, "%s error: %s", op_to_string(msg->header.op), resp->body);
     return -1;
   }

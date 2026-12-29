@@ -44,18 +44,19 @@ struct chrm_wl_connection {
   struct chrm_event_loop_resource *res;
 
 	struct chrm_wl_display *display;
-	int 	     client_fd;
-	chrm_map     *objects;
+	int 	         client_fd;
+	chrm_map      *objects;
 	chrm_bitmap 	*client_id_pool;
 	chrm_bitmap 	*server_id_pool;
-  struct chrm_wl_connection_event_listener *listener;
-  void *listener_data;
 
   uint8_t buffer[BUFFER_SIZE];
   size_t buffer_size;
 
   int send_fds[MAX_CMSG_FDS];
   size_t send_fd_n;
+
+  // ugly
+  uint32_t last_server_id;
 };
 
 struct chrm_wl_message {

@@ -83,7 +83,7 @@ const char *str_cursor_shape(enum chrm_cursor_shape shape) {
   return "unknown";
 }
 
-void chrm_xcursor_unload_image(struct chrm_cursor *cur) {
+void chrm_xcursor_unload_shape(struct chrm_cursor *cur) {
   struct chrm_cursor_frame *frame = cur->frame; 
   for (size_t i = 0; i < cur->frames_n; i++) {
     struct chrm_cursor_frame *next = frame->next;
@@ -118,17 +118,16 @@ struct chrm_cursor_frame *load_frame(struct chrm_cursor *cur, FILE *f, size_t of
   frame->wait_ms = img.delay;
   frame->cur = cur;
 
-  size_t image_buf_size = cur->max_size * cur->max_size * 4;
   size_t image_size = img.width * img.height * 4;
 
-  frame->image = calloc(1, image_buf_size);
+  frame->image = calloc(cur->max_size * cur->max_size, 4);
   if (!frame->image) {
     chrm_log_errno(CHRM_LOG_ERROR, "failed to allocate frame image");
     goto error;
   }
 
   uint32_t *temp = malloc(image_size);
-  if (!frame->image) {
+  if (!temp) {
     chrm_log_errno(CHRM_LOG_ERROR, "failed to allocate frame image (temp)");
     goto error_temp;
   }
@@ -138,11 +137,11 @@ struct chrm_cursor_frame *load_frame(struct chrm_cursor *cur, FILE *f, size_t of
     goto error_copy;
   }
 
-  for (uint32_t y = 0; y < cur->size; y++) {
-    for (uint32_t x = 0; x < cur->size; x++) {
-      frame->image[y * cur->max_size + x] = temp[y * cur->size + x];
-    }
-  }
+  uint32_t w = MIN(img.width,  cur->max_size);
+  uint32_t h = MIN(img.height, cur->max_size);
+  for (uint32_t y = 0; y < h; y++)
+    for (uint32_t x = 0; x < w; x++)
+      frame->image[y * cur->max_size + x] = temp[y * img.width + x];
 
   free(temp);
   cur->frames_n++;
@@ -160,23 +159,9 @@ error:
   return NULL;
 }
 
-int chrm_xcursor_load_image(struct chrm_cursor *cur) {
-  char local_icons_dir[256];
+int chrm_xcursor_load_shape(struct chrm_cursor *cur) {
   char cursor_file[512];
-
-  const char *homepath = getenv("HOME");
-  if (!homepath) {
-    chrm_log(CHRM_LOG_ERROR, "couldn't get 'HOME' env var");
-    return 1;
-  }
-  snprintf(local_icons_dir, sizeof(local_icons_dir), "%s/.local/share/icons", homepath);
-
-  if (cur->dir == _CUR_LOCAL_DIR)
-    snprintf(cursor_file, sizeof(cursor_file), "%s/%s/cursors/%s",
-             local_icons_dir, cur->theme, str_cursor_shape(cur->shape));
-  else if (cur->dir == _CUR_SYS_DIR)
-    snprintf(cursor_file, sizeof(cursor_file), "/usr/share/icons/%s/cursors/%s",
-             cur->theme, str_cursor_shape(cur->shape));
+  snprintf(cursor_file, sizeof(cursor_file), "%s/%s/cursors/%s", cur->dir, cur->theme, str_cursor_shape(cur->shape));
 
   FILE *f = fopen(cursor_file, "r");
   if (!f) {
@@ -246,7 +231,7 @@ int chrm_xcursor_load_image(struct chrm_cursor *cur) {
   goto out;
 
 frames_error:
-  chrm_xcursor_unload_image(cur); 
+  chrm_xcursor_unload_shape(cur); 
 
 out:
   fclose(f);

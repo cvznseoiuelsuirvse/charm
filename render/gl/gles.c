@@ -2,6 +2,7 @@
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
 #include <GLES3/gl3.h>
+#include "GL/gl.h"
 #include <inttypes.h>
 
 #include "render/gl/gles.h"
@@ -9,12 +10,12 @@
 #include "util/log.h"
 #include "util/helpers.h"
 #include "output/drm/util.h"
+#include "render/gl/gles.h"
 
 #include "render/shaders/shader-vert.h"
 #include "render/shaders/solid-frag.h"
 #include "render/shaders/texture-frag.h"
 #include "render/shaders/textureext-frag.h"
-#include "render/framebuffer.h"
 
 #define VERT_POS_TOP_LEFT(vp)     vp.tl_x, -(vp.tl_y)
 #define VERT_POS_BOTTOM_LEFT(vp)  vp.bl_x, -(vp.bl_y)
@@ -26,13 +27,11 @@
 #define VERT_BOTTOM_RIGHT(vp) VERT_POS_BOTTOM_RIGHT(vp), 1.0f, 1.0f
 #define VERT_TOP_RIGHT(vp)    VERT_POS_TOP_RIGHT(vp),    1.0f, 0.0f
 
-#define VERTS(vp)                                                          \
+#define VERTS(vp)                                                              \
   {                                                                            \
-      VERT_TOP_LEFT(vp),     VERT_BOTTOM_LEFT(vp),                     \
-      VERT_BOTTOM_RIGHT(vp), VERT_TOP_LEFT(vp),                        \
-      VERT_BOTTOM_RIGHT(vp), VERT_TOP_RIGHT(vp),                       \
+      VERT_TOP_LEFT(vp), VERT_BOTTOM_LEFT(vp),  VERT_BOTTOM_RIGHT(vp),         \
+      VERT_TOP_LEFT(vp), VERT_BOTTOM_RIGHT(vp), VERT_TOP_RIGHT(vp),            \
   }
-
 
 #define get_location(prog, name)                                               \
   GLint name##_loc = glGetUniformLocation(prog, #name);
@@ -176,142 +175,12 @@ static void create_verts(uint32_t width, uint32_t height, double x, double y,
 	vp->tr_y = value_transform_y(y, max_height);
 }
 
-int chrm_gles_texture_from_raw(struct chrm_gles *gl, struct chrm_rawbuf *buf) {
-  if (buf->texture) {
-    chrm_log(CHRM_LOG_ERROR, "provided buffer already has a texture attached");
-    return -1;
-  }
-
-  GLenum internal_format, format, type;
-  if (drm_fmt_to_gl_fmt(buf->format, &internal_format, &format, &type,
-                        gl->ext_support.EXT_texture_format_BGRA8888) == -1) {
-    chrm_log(CHRM_LOG_WARNING, "unable to find corresponding GL formats for the DRM format 0x%"PRIX32);
-    chrm_log(CHRM_LOG_WARNING, "using default values");
-    internal_format = GL_RGBA;
-    format = GL_RGBA;
-    type = GL_UNSIGNED_BYTE;
-  }
-
-  struct chrm_gles_texture *texture = calloc(1, sizeof(*texture));
-  if (!texture) {
-    chrm_log_errno(CHRM_LOG_ERROR, "failed to allocate chrm_gles_texture");
-    return -1;
-  }
-
-  texture->internal_format = internal_format;
-  texture->format = format;
-  texture->type = type;
-
-  buf->texture = texture;
-  texture->target = GL_TEXTURE_2D;
-
-  glGenTextures(1, &texture->texture);
-  glBindTexture(texture->target, texture->texture);
-
-  glTexParameteri(texture->target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-  glTexParameteri(texture->target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-
-  glPixelStorei(GL_UNPACK_ROW_LENGTH, buf->stride / 4);
-
-  glTexImage2D(texture->target, 0, internal_format, buf->width, buf->height, 0,
-               format, type, buf->base_ptr + buf->offset);
-
-
-  glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-  glBindTexture(texture->target, 0);
-
-  return 0;
-}
-
-int chrm_gles_texture_damage(struct chrm_gles *gl, struct chrm_rawbuf *buf) {
-  if (!buf->texture) {
-    chrm_log(CHRM_LOG_ERROR, "can't damage texture. buffer has no texture attached");
-    return -1;
-  }
-
-  struct chrm_gles_texture *texture = buf->texture;
-
-  GLenum internal_format, format, type;
-  if (drm_fmt_to_gl_fmt(buf->format, &internal_format, &format, &type,
-                        gl->ext_support.EXT_texture_format_BGRA8888) == -1) {
-    chrm_log(CHRM_LOG_WARNING, "unable to find corresponding GL formats for the DRM format 0x%"PRIX32);
-    chrm_log(CHRM_LOG_WARNING, "using default values");
-    internal_format = GL_RGBA;
-    format = GL_RGBA;
-    type = GL_UNSIGNED_BYTE;
-  }
-
-  glBindTexture(texture->target, texture->texture);
-  glPixelStorei(GL_UNPACK_ROW_LENGTH, buf->stride / 4);
-
-  // FIXME: implement proper damaging
-  glTexSubImage2D(texture->target, 0, 0, 0, buf->width, buf->height, format, type, buf->base_ptr + buf->offset);
-
-  glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-  glBindTexture(texture->target, 0);
-  return 0;
-}
-
-int chrm_gles_texture_from_dma(struct chrm_gles *gl, struct chrm_dmabuf *buf) {
-  struct chrm_gles_texture *texture = calloc(1, sizeof(*texture));
-  if (!texture) {
-    chrm_log_errno(CHRM_LOG_ERROR, "failed to allocate chrm_gles_texture");
-    return -1;
-  }
-
-  buf->texture = texture;
-  texture->target = GL_TEXTURE_EXTERNAL_OES;
-
-  glGenTextures(1, &texture->texture);
-  glBindTexture(texture->target, texture->texture);
-
-  glTexParameteri(texture->target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-  glTexParameteri(texture->target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-  glTexParameteri(texture->target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-  glTexParameteri(texture->target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-
-  gl->proc.glEGLImageTargetTexture2DOES(texture->target, buf->image);
-  glBindTexture(texture->target, 0);
-
-  return 0;
-}
-
-void chrm_gles_add_solid(struct chrm_gles *gl, struct chrm_output *output, struct chrm_renderer_quad *quad) {
-  struct chrm_output_mode *mode = output->current_mode;
-  GLuint gl_program = gl->solid_program;
-
-  glUseProgram(gl_program);
-  glBindBuffer(GL_ARRAY_BUFFER, gl->vbo);
-  
-	struct vert_pos vp = {0};
-	create_verts(quad->width, quad->height, quad->x, quad->y, &vp, mode->width, mode->height);
-
-  float verts[] = VERTS(vp);
-  glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(verts), verts);
-
-  get_location(gl_program, color);
-  glUniform4f(color_loc, quad->color[0], quad->color[1], quad->color[2], quad->color[3]);
-
-	glDrawArrays(GL_TRIANGLES, 0, 6);
-}
-
-void chrm_gles_add_texture(struct chrm_gles *gl, struct chrm_output *output,
-                      struct chrm_renderer_quad *quad,
-                      struct chrm_gles_texture *texture) {
-  struct chrm_output_mode *mode = output->current_mode;
-
-  GLuint gl_program;
-  if (texture->target == GL_TEXTURE_2D)
-    gl_program = gl->tex_program;
-  else
-    gl_program = gl->tex_ext_program;
-
-
-  glUseProgram(gl_program);
-  glBindBuffer(GL_ARRAY_BUFFER, gl->vbo);
+static void add_texture(GLuint prog, GLuint vbo, GLenum target, GLuint texture, struct chrm_quad *quad, struct chrm_output_mode *mode) {
+  glUseProgram(prog);
+  glBindBuffer(GL_ARRAY_BUFFER, vbo);
   
   glActiveTexture(GL_TEXTURE0);
-	glBindTexture(texture->target, texture->texture);
+	glBindTexture(target, texture);
 
 	struct vert_pos vp = {0};
 	create_verts(quad->width, quad->height, quad->x, quad->y, &vp, mode->width, mode->height);
@@ -319,87 +188,15 @@ void chrm_gles_add_texture(struct chrm_gles *gl, struct chrm_output *output,
   float verts[] = VERTS(vp);
   glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(verts), verts);
 
-  get_location(gl_program, tex);
+  get_location(prog, tex);
   glUniform1i(tex_loc, 0);
 
-  get_location(gl_program, transform);
+  get_location(prog, transform);
   glUniformMatrix3fv(transform_loc, 1, GL_FALSE, (GLfloat *)quad->transform);
 
 	glDrawArrays(GL_TRIANGLES, 0, 6);
+
 }
-
-int chrm_gles_gen_framebuffer(struct chrm_gles *gl, struct chrm_framebuffer *fb) {
-  int ret = 0;
-  GLenum status;
-  GLenum tex_target = GL_TEXTURE_2D;
-
-  glGenFramebuffers(1, &fb->fbo);
-  glBindFramebuffer(GL_FRAMEBUFFER, fb->fbo);
-
-  glGenTextures(1, &fb->texture);
-  glBindTexture(tex_target, fb->texture);
-
-  gl->proc.glEGLImageTargetTexture2DOES(tex_target, fb->egl_image);
-  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, tex_target, fb->texture, 0);
-
-  if ((status = glCheckFramebufferStatus(GL_FRAMEBUFFER)) != GL_FRAMEBUFFER_COMPLETE) {
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    chrm_log(CHRM_LOG_ERROR, "framebuffer incomplete: 0x%04X", status);
-    ret = 1;
-  }
-
-  glBindTexture(tex_target, 0);
-  glBindFramebuffer(GL_FRAMEBUFFER, 0);
-
-  return ret;
-}
-
-int chrm_gles_texture_to_fbo();
-int chrm_gles_blit_framebuffer(struct chrm_gles *gl, GLuint src_fbo, GLuint dst_fbo);
-int chrm_gles_read_pixels(struct chrm_gles *gl, GLuint fbo,
-                       uint32_t drm_format, GLint src_x, GLint src_y,
-                       GLsizei src_w, GLsizei src_h, void *data) {
-
-  glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-  glPixelStorei(GL_PACK_ALIGNMENT, 1);
-  
-  GLint impl_format, impl_type;
-  glGetIntegerv(GL_IMPLEMENTATION_COLOR_READ_FORMAT, &impl_format);
-  glGetIntegerv(GL_IMPLEMENTATION_COLOR_READ_TYPE, &impl_type);
-
-  // GLenum internal_format, format, type;
-  // if (drm_fmt_to_gl_fmt(drm_format, &internal_format, &format, &type, 0) == -1) {
-  //   // chrm_log(CHRM_LOG_WARNING, "unable to find corresponding GL formats for the DRM format 0x%"PRIX32);
-  //   // chrm_log(CHRM_LOG_WARNING, "using default values");
-  // }
-
-
-  glReadPixels(src_x, src_y, src_w, src_h, impl_format, impl_type, data);
-
-  glBindFramebuffer(GL_FRAMEBUFFER, 0);
-
-  return 0;
-}
-
-void chrm_gles_free(struct chrm_gles *gl) {
-  if (gl->tex_program)
-    glDeleteProgram(gl->tex_program);
-
-  if (gl->tex_ext_program)
-    glDeleteProgram(gl->tex_ext_program);
-
-  if (gl->solid_program)
-    glDeleteProgram(gl->solid_program);
-
-  if (gl->vao)
-    glDeleteVertexArrays(1, &gl->vao);
-
-  if (gl->vbo)
-    glDeleteBuffers(1, &gl->vbo);
-
-  free(gl);
-}
-
 
 static int create_program(struct chrm_gles *gl, const char *frag_shader, GLuint *prog) {
   GLuint vertex, fragment;
@@ -447,13 +244,170 @@ err_link:
   return -1;
 }
 
-struct chrm_gles *chrm_gles_init() {
-  struct chrm_gles *gl = calloc(1, sizeof(*gl));
-  if (!gl) {
-    chrm_log(CHRM_LOG_ERROR, "calloc failed");
-    return NULL;
+int chrm_gles_texture_from_dma(struct chrm_gles *gl, struct chrm_gles_texture_dmabuf *texture) {
+  texture->target = GL_TEXTURE_EXTERNAL_OES;
+
+  glGenTextures(1, &texture->texture);
+  glBindTexture(texture->target, texture->texture);
+
+  glTexParameteri(texture->target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(texture->target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(texture->target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(texture->target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+  gl->proc.glEGLImageTargetTexture2DOES(texture->target, texture->image);
+  glBindTexture(texture->target, 0);
+
+  return 0;
+}
+
+int chrm_gles_texture_from_raw(struct chrm_gles *gl, struct chrm_gles_texture_rawbuf *texture) {
+  struct chrm_rawbuf_params *params = &texture->buf.params;
+
+  int internal_format, format, type;
+  if (drm_fmt_to_gl_fmt(params->format, &internal_format, &format, &type,
+                        gl->ext_support.EXT_texture_format_BGRA8888) == -1) {
+    chrm_log(CHRM_LOG_WARNING, "unable to find corresponding GL formats for the DRM format 0x%"PRIX32);
+    chrm_log(CHRM_LOG_WARNING, "using default values");
+    internal_format = GL_RGBA;
+    format = GL_RGBA;
+    type = GL_UNSIGNED_BYTE;
   }
 
+  texture->internal_format = internal_format;
+  texture->format = format;
+  texture->type = type;
+  texture->target = GL_TEXTURE_2D;
+
+  glGenTextures(1, &texture->texture);
+  glBindTexture(texture->target, texture->texture);
+
+  glTexParameteri(texture->target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(texture->target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, params->stride / 4);
+
+  glTexImage2D(texture->target, 0, internal_format, params->width, params->height, 0,
+               format, type, params->base_ptr + params->offset);
+
+
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+  glBindTexture(texture->target, 0);
+
+  return 0;
+}
+
+int chrm_gles_texture_rawbuf_damage(struct chrm_gles *gl, struct chrm_gles_texture_rawbuf *texture) {
+  struct chrm_rawbuf_params *params = &texture->buf.params;
+  int internal_format, format, type;
+  if (drm_fmt_to_gl_fmt(params->format, &internal_format, &format, &type,
+                        gl->ext_support.EXT_texture_format_BGRA8888) == -1) {
+    chrm_log(CHRM_LOG_WARNING, "unable to find corresponding GL formats for the DRM format 0x%"PRIX32);
+    chrm_log(CHRM_LOG_WARNING, "using default values");
+    internal_format = GL_RGBA;
+    format = GL_RGBA;
+    type = GL_UNSIGNED_BYTE;
+  }
+
+  glBindTexture(texture->target, texture->texture);
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, params->stride / 4);
+
+  // FIXME: implement proper damaging
+  glTexSubImage2D(texture->target, 0, 0, 0, params->width, params->height,
+                  format, type, params->base_ptr + params->offset);
+
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+  glBindTexture(texture->target, 0);
+  return 0;
+}
+
+void chrm_gles_add_solid(struct chrm_gles *gl, struct chrm_output *output, struct chrm_quad *quad) {
+  struct chrm_output_mode *mode = output->current_mode;
+  GLuint gl_program = gl->solid_program;
+
+  glUseProgram(gl_program);
+  glBindBuffer(GL_ARRAY_BUFFER, gl->vbo);
+  
+	struct vert_pos vp = {0};
+	create_verts(quad->width, quad->height, quad->x, quad->y, &vp, mode->width, mode->height);
+
+  float verts[] = VERTS(vp);
+  glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(verts), verts);
+
+  get_location(gl_program, color);
+  glUniform4f(color_loc, quad->color[0], quad->color[1], quad->color[2], quad->color[3]);
+
+	glDrawArrays(GL_TRIANGLES, 0, 6);
+}
+
+int chrm_gles_gen_framebuffer(struct chrm_gles *gl, struct chrm_gles_framebuffer *fb) {
+  int ret = 0;
+  GLenum status;
+  GLenum tex_target = GL_TEXTURE_2D;
+
+  glGenFramebuffers(1, &fb->fbo);
+  glBindFramebuffer(GL_FRAMEBUFFER, fb->fbo);
+
+  glGenTextures(1, &fb->texture);
+  glBindTexture(tex_target, fb->texture);
+
+  gl->proc.glEGLImageTargetTexture2DOES(tex_target, fb->image);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, tex_target, fb->texture, 0);
+
+  if ((status = glCheckFramebufferStatus(GL_FRAMEBUFFER)) != GL_FRAMEBUFFER_COMPLETE) {
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    chrm_log(CHRM_LOG_ERROR, "framebuffer incomplete: 0x%04X", status);
+    ret = 1;
+  }
+
+  glBindTexture(tex_target, 0);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+  return ret;
+}
+
+void chrm_gles_del_framebuffer(struct chrm_gles *gl, struct chrm_gles_framebuffer *fb) {
+  glDeleteTextures(1, &fb->texture);
+  glDeleteFramebuffers(1, &fb->fbo);
+}
+
+int chrm_gles_texture_to_fbo();
+int chrm_gles_blit_framebuffer(struct chrm_gles *gl, GLuint src_fbo, GLuint dst_fbo);
+
+int chrm_gles_read_pixels(struct chrm_gles *gl, GLuint src_fbo,
+                          uint32_t src_format, GLint dst_x, GLint dst_y,
+                          GLsizei dst_w, GLsizei dst_h, GLint dst_stride,
+                          void *dst) {
+
+  glBindFramebuffer(GL_FRAMEBUFFER, src_fbo);
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+  glPixelStorei(GL_PACK_ROW_LENGTH, dst_stride / 4);
+  
+  int internal_format, format, type;
+  if (drm_fmt_to_gl_fmt(src_format, &internal_format, &format, &type,
+                        gl->ext_support.EXT_texture_format_BGRA8888) == -1) {
+    glGetIntegerv(GL_IMPLEMENTATION_COLOR_READ_FORMAT, (GLint *)&format);
+    glGetIntegerv(GL_IMPLEMENTATION_COLOR_READ_TYPE, (GLint *)&type);
+  }
+
+  glReadPixels(dst_x, dst_y, dst_w, dst_h, format, type, dst);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+
+  return 0;
+}
+
+void chrm_gles_add_texture_dmabuf(struct chrm_gles *gl, struct chrm_output *output, struct chrm_quad *quad, struct chrm_gles_texture_dmabuf *texture) {
+  struct chrm_output_mode *mode = output->current_mode;
+  add_texture(gl->tex_ext_program, gl->vbo, texture->target, texture->texture, quad, mode);
+}
+
+void chrm_gles_add_texture_rawbuf(struct chrm_gles *gl, struct chrm_output *output, struct chrm_quad *quad, struct chrm_gles_texture_rawbuf *texture) {
+  struct chrm_output_mode *mode = output->current_mode;
+  add_texture(gl->tex_program, gl->vbo, texture->target, texture->texture, quad, mode);
+}
+
+int chrm_gles_init(struct chrm_gles *gl) {
   if (load_gl_exts(gl) == -1)
     goto err;
 
@@ -494,9 +448,26 @@ struct chrm_gles *chrm_gles_init() {
   glEnable(GL_BLEND);
 	glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 
-  return gl;
+  return 0;
 
 err:
   chrm_gles_free(gl);
-  return NULL;
+  return -1;
+}
+
+void chrm_gles_free(struct chrm_gles *gl) {
+  if (gl->tex_program)
+    glDeleteProgram(gl->tex_program);
+
+  if (gl->tex_ext_program)
+    glDeleteProgram(gl->tex_ext_program);
+
+  if (gl->solid_program)
+    glDeleteProgram(gl->solid_program);
+
+  if (gl->vao)
+    glDeleteVertexArrays(1, &gl->vao);
+
+  if (gl->vbo)
+    glDeleteBuffers(1, &gl->vbo);
 }

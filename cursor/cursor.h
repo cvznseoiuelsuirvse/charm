@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <gbm.h>
 
 #include "output/output.h"
 #include "util/event_loop.h"
@@ -62,7 +63,7 @@ struct chrm_cursor {
   uint64_t max_size;
 
   char theme[64];
-  uint32_t dir;
+  char dir[256];
 
   int timer_fd;
   enum chrm_cursor_shape shape;
@@ -79,11 +80,11 @@ struct chrm_cursor {
 };
 
 struct chrm_cursor_impl {
-  int  (*create)(struct chrm_cursor *cur, void **data, void *userdata);
-  void (*free)(struct chrm_cursor *cur, void *data);
-  int  (*move)(struct chrm_cursor *cur, double x, double y, void *data);
-  int  (*write)(struct chrm_cursor *cur, void *buffer, size_t size, void *data);
-  int  (*hide)(struct chrm_cursor *cur, void *data);
+  int  (*create)(struct chrm_cursor *cur, void **, void *);
+  void (*free)(struct chrm_cursor *cur, void *);
+  int  (*move)(struct chrm_cursor *cur, double , double , void *);
+  int  (*write)(struct chrm_cursor *cur, void *, size_t , void *);
+  int  (*hide)(struct chrm_cursor *cur, void *);
 
   void  *data;
   void  *userdata;

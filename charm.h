@@ -5,9 +5,7 @@
 #include <xkbcommon/xkbcommon.h>
 #include <linux/input-event-codes.h>
 
-#define BIND_KEY(func)        void func(bind_args *)
-#define BIND_MOUSE(func)      void func(bind_args *)
-#define BIND_MOUSE_DRAG(func) void func(int done, bind_args *)
+#define COMBO_HANDLER(func)   void func(void *, int, bind_args *)
 #define LAYOUT_FUNC(func)     void func()
 
 struct monitor_config {
@@ -70,8 +68,7 @@ typedef union {
   void        *p;
 } bind_args;
 
-typedef void(*bind_handler)(bind_args *);
-typedef void(*bind_drag_handler)(int, bind_args *);
+typedef void(*bind_handler)(void *, int, bind_args *);
 
 struct key_bind {
   uint32_t 	   	modmask;
@@ -85,14 +82,8 @@ struct mouse_bind {
   uint32_t 	   	modmask;
   xkb_keysym_t 	keysym;
   uint32_t      btn;
-  int           drag;
-
-  union {
-    bind_handler      handler;
-    bind_drag_handler drag_handler;
-  };
-
-  bind_args         args;
+  bind_handler  handler;
+  bind_args     args;
 };
 
 struct layout {
@@ -100,23 +91,23 @@ struct layout {
 	const char *repr;
 };
 
-BIND_KEY(quit);
-BIND_KEY(spawn);
-BIND_KEY(window_kill);
-BIND_KEY(move_focus);
-BIND_KEY(switch_tag);
-BIND_KEY(toggle_floating);
-BIND_KEY(window_move_to_workspace);
-BIND_KEY(change_mfact);
-BIND_KEY(change_nmaster);
-BIND_KEY(set_layout);
-BIND_KEY(toggle_fullscreen);
-BIND_KEY(change_border);
-BIND_KEY(change_gap);
-BIND_KEY(switch_vt);
-BIND_MOUSE_DRAG(window_move);
-BIND_MOUSE_DRAG(window_resize);
+COMBO_HANDLER(quit);
+COMBO_HANDLER(spawn);
+COMBO_HANDLER(client_kill);
+COMBO_HANDLER(move_focus);
+COMBO_HANDLER(switch_tag);
+COMBO_HANDLER(toggle_floating);
+COMBO_HANDLER(window_move_to_workspace);
+COMBO_HANDLER(change_mfact);
+COMBO_HANDLER(change_nmaster);
+COMBO_HANDLER(set_layout);
+COMBO_HANDLER(toggle_fullscreen);
+COMBO_HANDLER(change_border);
+COMBO_HANDLER(change_gap);
+COMBO_HANDLER(switch_vt);
+COMBO_HANDLER(client_move);
+COMBO_HANDLER(client_resize);
 LAYOUT_FUNC(tile);
-LAYOUT_FUNC(zoom);
+LAYOUT_FUNC(monocle);
 
 #endif

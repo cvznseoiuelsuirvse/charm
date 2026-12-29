@@ -15,8 +15,7 @@ int zxdg_decoration_manager_v1_get_toplevel_decoration(struct chrm_wl_connection
   return 0;
 }
 
-int zxdg_decoration_manager_v1_destroy(struct chrm_wl_connection *conn,
-                                       union chrm_wl_arg *args) {
+int zxdg_decoration_manager_v1_destroy(struct chrm_wl_connection *conn, union chrm_wl_arg *args) {
   CHRM_WL_DESTRUCTOR(conn, args);
 }
 
@@ -30,7 +29,6 @@ int zxdg_toplevel_decoration_v1_set_mode(struct chrm_wl_connection *conn, union 
   return 0;
 }
 
-int zxdg_toplevel_decoration_v1_destroy(struct chrm_wl_connection *conn,
-                                        union chrm_wl_arg *args) {
+int zxdg_toplevel_decoration_v1_destroy(struct chrm_wl_connection *conn, union chrm_wl_arg *args) {
   CHRM_WL_DESTRUCTOR(conn, args);
 }

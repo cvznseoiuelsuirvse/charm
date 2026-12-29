@@ -4,7 +4,6 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <unistd.h>
-#include <stdint.h>
 
 #include "util/log.h"
 

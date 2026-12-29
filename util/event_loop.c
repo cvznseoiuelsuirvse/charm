@@ -43,7 +43,7 @@ int chrm_event_loop_del(struct chrm_event_loop *loop, struct chrm_event_loop_res
     return -1;
   }
   close(resource->fd);
-  chrm_list_remove(&loop->resources, resource);
+  chrm_list_remove(loop->resources, resource);
   return 0;
 }
 

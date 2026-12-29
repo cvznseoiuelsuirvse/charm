@@ -14,18 +14,17 @@
   cl->keysym == keysym && ((cl->mod_mask & mod_mask) == cl->mod_mask) &&       \
       !cl->btn
 
-enum __input_event_listener_type {
+enum input_event_listener_type {
   INPUT_EVENT_LISTENER_MOUSE = 1 << 5,
   INPUT_EVENT_LISTENER_KEYBOARD,
 };
 
-struct __input_combo_listener {
+struct input_combo_listener {
   uint32_t     mod_mask;
   xkb_keysym_t keysym;
   uint32_t     btn;
 
-  void (*handler)(void *);
-  void (*drag_handler)(int, void *);
+  chrm_input_combo_handler handler;
 
   void *userdata;
 };
@@ -67,10 +66,10 @@ static void handle_event_mouse(struct chrm_input *input, struct libinput_event_p
     case LIBINPUT_EVENT_POINTER_MOTION_ABSOLUTE:
       mouse_event.abs = type == LIBINPUT_EVENT_POINTER_MOTION_ABSOLUTE;
 
-      chrm_callback_notify_all(input->event_cb, chrm_input_events, mouse_movement, &mouse_event);
+      chrm_callback_notify_all(input->event_cb, chrm_input_events, mouse_motion, &mouse_event);
 
-      if (input->state.drag_handler)
-        input->state.drag_handler(0, input->state.drag_handler_userdata);
+      struct input_combo_listener *cl = input->state.current_listener;
+      if (cl) cl->handler(cl, 0, cl->userdata);
 
       break;
 
@@ -81,28 +80,23 @@ static void handle_event_mouse(struct chrm_input *input, struct libinput_event_p
       if (mouse_event.is_pressed) {
         input->state.button = mouse_event.button;
 
-        struct __input_combo_listener *cl;
+        struct input_combo_listener *cl;
         chrm_list_for_each(input->combo_cb, cl) {
           if (IS_MOUSE_COMBO(cl, input)) {
-            if (cl->drag_handler) {
-              input->state.drag_handler = cl->drag_handler;
-              input->state.drag_handler_userdata = cl->userdata;
+            if (cl->handler) {
+              input->state.current_listener = cl;
+              cl->handler(cl, 0, cl->userdata);
 
-              cl->drag_handler(0, cl->userdata);
-
-            } else {
-              cl->handler(cl->userdata);
             }
-
             return;
           }
         }
-      } else if (input->state.drag_handler) {
-        input->state.drag_handler(1, input->state.drag_handler_userdata);
-
+      } else if (input->state.current_listener) {
+        struct input_combo_listener *cl = input->state.current_listener;
         input->state.button = 0;
-        input->state.drag_handler = NULL;
-        input->state.drag_handler_userdata = NULL;
+
+        cl->handler(cl, 1, cl->userdata);
+        input->state.current_listener = NULL;
       }
 
       chrm_callback_notify_all(input->event_cb, chrm_input_events, mouse_button, &mouse_event);
@@ -162,10 +156,10 @@ static void handle_event_keyboard(struct chrm_input *input,
 
   input->state.mod_mask = mod_mask;
   if (keyboard_event.pressed == 1) {
-    struct __input_combo_listener *cl;
+    struct input_combo_listener *cl;
     chrm_list_for_each(input->combo_cb, cl) {
       if (IS_KEYBOARD_COMBO(cl)) {
-        cl->handler(cl->userdata);
+        cl->handler(cl, 1, cl->userdata);
         return;
       }
     }
@@ -291,36 +285,27 @@ CHRM_EVENT_CALLBACK libinput_dispatch_handler(struct chrm_event_loop *loop, int 
 }
 
 void chrm_input_add_event_listener(struct chrm_input *input, struct chrm_input_events *subs, void *userdata) {
-  chrm_callback_add(&input->event_cb, subs, userdata);
+  chrm_callback_add(input->event_cb, subs, userdata);
 }
 
 void chrm_input_add_combo(struct chrm_input *input, uint32_t mod_mask,
                                xkb_keysym_t keysym, uint32_t btn,
-                               void (*handler)(void *userdata), void *userdata) {
-  struct __input_combo_listener l = {
+                               chrm_input_combo_handler handler, void *userdata) {
+  struct input_combo_listener l = {
     .mod_mask = mod_mask,
     .keysym = keysym,
     .btn = btn,
     .handler = handler,
-    .drag_handler = NULL,
     .userdata = userdata,
   };
-  chrm_list_push(input->combo_cb, &l, sizeof(l));
+  struct input_combo_listener *cl = chrm_list_push(input->combo_cb, &l, sizeof(l));
+  if (input->state.button && !input->state.current_listener)
+    input->state.current_listener = cl;
 }
 
-void chrm_input_add_drag_combo(
-    struct chrm_input *input, uint32_t mod_mask, xkb_keysym_t keysym, uint32_t btn,
-    void (*handler)(int done, void *userdata), void *userdata) {
-
-  struct __input_combo_listener l = {
-    .mod_mask = mod_mask,
-    .keysym = keysym,
-    .btn = btn,
-    .drag_handler = handler,
-    .handler = NULL,
-    .userdata = userdata,
-  };
-  chrm_list_push(input->combo_cb, &l, sizeof(l));
+void chrm_input_del_combo(struct chrm_input *input, void *cl) {
+  if (input->state.current_listener == cl) input->state.current_listener = NULL;
+  chrm_list_remove(input->combo_cb, cl);
 }
 
 int chrm_input_init_xkb_state(struct chrm_input *input, struct xkb_rule_names *rule_names) {

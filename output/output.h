@@ -1,19 +1,16 @@
 #ifndef CHARM_OUTPUT_H
 #define CHARM_OUTPUT_H
 
-#include <stdint.h>
-#include <xf86drm.h>
 #include <xf86drmMode.h>
-#include <drm_fourcc.h>
-#include <gbm.h>
 
-#include "util/list.h"
-#include "util/event_loop.h"
-#include "seat/session/session.h"
-
-#include "wayland/proto/presentation-time.h"
 #include "wayland/proto/ext-image-copy-capture-v1.h"
 #include "wayland/proto/linux-drm-syncobj-v1.h"
+#include "wayland/proto/presentation-time.h"
+
+#include "seat/session/session.h"
+
+#include "util/event_loop.h"
+#include "util/list.h"
 
 #define chrm_output_backbuffer(output) (output)->swapchain.buffers[(output)->swapchain.front ^ 1]
 #define chrm_output_frontbuffer(output) (output)->swapchain.buffers[(output)->swapchain.front]
@@ -60,8 +57,13 @@ struct chrm_output {
 
 	struct {
 		int front;
-		struct chrm_framebuffer *buffers[2];
+		struct chrm_gbm_buffer *buffers[2];
 	} swapchain;
+
+  struct {
+    struct chrm_dmabuf *pending;
+    struct chrm_dmabuf *active;
+  } scanout;
 
   struct chrm_drm_sync_object *timeline;
   uint64_t timeline_point;
@@ -77,9 +79,9 @@ struct chrm_output_events {
               unsigned int sequence, unsigned int tv_sec, unsigned int tv_usec,
               unsigned int crtc_id, void *userdata);
 };
+
 struct chrm_output_manager {
   int drm_fd;
-  struct gbm_device *gbm_device;
   struct chrm_renderer *renderer;
   chrm_list *outputs; // struct chrm_output *
                      
@@ -96,8 +98,9 @@ struct chrm_output_manager {
 
 struct chrm_output_manager *chrm_output_manager_init(struct chrm_session *session, struct chrm_event_loop *loop);
 void chrm_output_manager_free(struct chrm_output_manager *mgr);
-void chrm_output_set_mode(struct chrm_output_manager *mgr, struct chrm_output *output, struct chrm_output_mode *mode);
+int  chrm_output_set_mode(struct chrm_output_manager *mgr, struct chrm_output *output, struct chrm_output_mode *mode);
 int  chrm_output_commit(struct chrm_output_manager *mgr, struct chrm_output *output);
+int  chrm_output_try_scanout(struct chrm_output_manager *mgr, struct chrm_output *output, struct chrm_dmabuf *buf);
 struct chrm_callback *chrm_output_listen(struct chrm_output *output, struct chrm_output_events *listeners, void *userdata);
 
 #endif

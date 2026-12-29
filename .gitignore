@@ -6,4 +6,5 @@ wayland/proto/
 *.sh
 *.log*
 *.nix
+*.bak
 config.h

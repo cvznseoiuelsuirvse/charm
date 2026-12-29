@@ -2,12 +2,14 @@
 
 #include "wayland/display.h"
 #include "wayland/proto/wayland.h"
+#include "wayland/impl/wayland.h"
 
 #include "seat/session/session.h"
 #include "seat/input.h"
 
 #include "util/event_loop.h"
 #include "util/log.h"
+#include "util/mem.h"
 
 static struct chrm_session_seat_listener seat_listener;
 
@@ -56,7 +58,10 @@ static void *on_wl_seat_bind(struct chrm_wl_connection *conn, struct chrm_wl_obj
     wl_seat_name(conn, wl_seat->id, "seat0");
 
   wl_seat_capabilities(conn, wl_seat->id, input->capabilities);
-  return NULL;
+
+  struct chrm_wl_seat *seat = chrm_malloc(sizeof(*seat));
+  seat->obj = wl_seat;
+  return seat;
 }
 
 void chrm_session_device_close(struct chrm_session *backend, struct chrm_session_device *device) {
@@ -65,7 +70,7 @@ void chrm_session_device_close(struct chrm_session *backend, struct chrm_session
 
   } else {
     chrm_log(CHRM_LOG_DEBUG, "closed device: %s", device->path);
-    chrm_list_remove(&backend->devices, device);
+    chrm_list_remove(backend->devices, device);
   }
 }
 

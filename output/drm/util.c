@@ -111,8 +111,8 @@ uint32_t wl_shm_fmt_to_drm_fmt(enum wl_shm_format_enum format) {
 	}
 }
 
-int drm_fmt_to_gl_fmt(uint32_t drm_format, GLenum *internal_format,
-                        GLenum *format, GLenum *type, int bgra_support) {
+int drm_fmt_to_gl_fmt(uint32_t drm_format, int *internal_format,
+                        int *format, int *type, int bgra_support) {
 	GLenum ifmt, fmt, t;
 
 	switch (drm_format) {

@@ -4,6 +4,9 @@
 #include "wayland/impl/wayland.h"
 #include "wayland/proto/wlr-layer-shell-unstable-v1.h"
 
+#define CHRM_ZWLR_LAYER_SURFACE_CONFIGURE_CONFIGURE     0
+#define CHRM_ZWLR_LAYER_SURFACE_CONFIGURE_ACK_CONFIGURE 1
+
 enum chrm_zwlr_layer_surface_state_commited {
   CHRM_ZWLR_LAYER_SURFACE_STATE_LAYER            = 1 << 0,
   CHRM_ZWLR_LAYER_SURFACE_STATE_ANCHOR           = 1 << 1,
@@ -25,15 +28,12 @@ struct chrm_zwlr_layer_surface_state {
 
 struct chrm_zwlr_layer_surface {
   CHRM_WL_BASE;
-  struct chrm_wl_surface *surface;
-
   struct chrm_zwlr_layer_surface_state pending, active;
 
-  chrm_wl_uint configure;
-  chrm_wl_uint ack_configure;
+  struct chrm_wl_surface *surface;
 
+  chrm_wl_uint configures[2];
   chrm_wl_int  exclusive_edge;
-
   char *namespace;
 };
 

@@ -12,7 +12,6 @@
 
 int chrm_wp_linux_drm_syncobj_surface_v1_state_apply(struct chrm_wp_linux_drm_syncobj_surface_v1 *syncobj_surface) {
   struct chrm_wp_linux_drm_syncobj_surface_v1_state *p = &syncobj_surface->pending;
-  struct chrm_wp_linux_drm_syncobj_surface_v1_state *a = &syncobj_surface->active;
 
   struct chrm_wl_surface *surface = syncobj_surface->surface;
   struct chrm_wl_buffer *buffer = surface->pending.buffer;
@@ -41,24 +40,20 @@ int chrm_wp_linux_drm_syncobj_surface_v1_state_apply(struct chrm_wp_linux_drm_sy
   if (p->commited & CHRM_WP_LINUX_DRM_SYNCOBJ_SURFACE_V1_STATE_ACQUIRE) {
     if (dma->acquire_tl) chrm_unref(dma->acquire_tl);
 
-    a->acquire_tl = p->acquire_tl;
-    a->acquire_point = p->acquire_point;
-
     dma->acquire_tl = p->acquire_tl;
     dma->acquire_point = p->acquire_point;
 
+    p->acquire_tl = NULL;
     p->acquire_point = 0;
   }
 
   if (p->commited & CHRM_WP_LINUX_DRM_SYNCOBJ_SURFACE_V1_STATE_RELEASE) {
     if (dma->release_tl) chrm_unref(dma->release_tl);
 
-    a->release_tl = p->release_tl;
-    a->release_point = p->release_point;
-
     dma->release_tl = p->release_tl;
     dma->release_point = p->release_point;
 
+    p->release_tl = NULL;
     p->release_point = 0;
   }
 
@@ -136,6 +131,9 @@ int wp_linux_drm_syncobj_surface_v1_set_acquire_point(struct chrm_wl_connection 
 
   struct chrm_drm_sync_object *timeline = wp_timeline->data;
 
+  if (syncobj_surface->pending.acquire_tl)
+    chrm_unref(syncobj_surface->pending.acquire_tl);
+
   syncobj_surface->pending.acquire_tl = timeline;
   chrm_ref(timeline);
   syncobj_surface->pending.acquire_point = point_hi << 32 | point_lo;
@@ -157,6 +155,9 @@ int wp_linux_drm_syncobj_surface_v1_set_release_point(struct chrm_wl_connection 
 
   struct chrm_drm_sync_object *timeline = wl_timeline->data;
 
+  if (syncobj_surface->pending.release_tl)
+    chrm_unref(syncobj_surface->pending.release_tl);
+
   syncobj_surface->pending.release_tl = timeline;
   chrm_ref(timeline);
   syncobj_surface->pending.release_point = point_hi << 32 | point_lo;
@@ -174,6 +175,9 @@ int wp_linux_drm_syncobj_surface_v1_destroy(struct chrm_wl_connection *conn, chr
 
   chrm_unref(syncobj_surface->surface);
   syncobj_surface->surface = NULL;
+
+  if (syncobj_surface->pending.acquire_tl) chrm_unref(syncobj_surface->pending.acquire_tl);
+  if (syncobj_surface->pending.release_tl) chrm_unref(syncobj_surface->pending.release_tl);
 
   chrm_wl_object_del(conn, self->id);
   return 0;

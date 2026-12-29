@@ -6,6 +6,7 @@
 #include "compositor/seat.h"
 
 #include "util/log.h"
+#include "util/mem.h"
 #include "util/helpers.h"
 
 #define EVENT_POINTER  1 << 0
@@ -14,7 +15,8 @@
 static void enter_pointer_single(struct chrm_wl_object *obj,
                          struct chrm_wl_surface *surface, double mx, double my, int serial) {
   struct chrm_wl_pointer *ptr = obj->data;
-  ptr->serial = serial;
+  ptr->serials[CHRM_WL_POINTER_SERIAL_ENTER] = serial;
+  ptr->seat->last_serial = serial;
 
   chrm_wl_fixed hotspot_x = chrm_wl_fixed_from_double(mx);
   chrm_wl_fixed hotspot_y = chrm_wl_fixed_from_double(my);
@@ -30,12 +32,17 @@ static void enter_keyboard_single(struct chrm_wl_object *obj,
                                   xkb_mod_mask_t mods_latched,
                                   xkb_mod_mask_t mods_locked,
                                   xkb_layout_index_t group) {
+  struct chrm_wl_keyboard *kbd = obj->data;
+
   chrm_wl_array arr = {0};
   wl_keyboard_enter(obj->conn, obj->id, serials[0], surface->obj->id, &arr);
   wl_keyboard_modifiers(obj->conn, obj->id, serials[1],
                         mods_depressed,
                         mods_latched,
                         mods_locked, group);
+  kbd->serials[CHRM_WL_KEYBOARD_SERIAL_ENTER]     = serials[0];
+  kbd->serials[CHRM_WL_KEYBOARD_SERIAL_MODIFIERS] = serials[1];
+  kbd->seat->last_serial = serials[1];
 }
 
 static void enter(struct chrm_seat *seat, double mx, double my, int devs) {
@@ -85,10 +92,14 @@ static void leave(struct chrm_seat *seat, int devs) {
     conn = surface->obj->conn;
 
     chrm_list_for_each(seat->pointers, o) {
+      struct chrm_wl_pointer *ptr = o->data;
+      ptr->serials[CHRM_WL_POINTER_SERIAL_LEAVE] = wl_pointer_serial;
+
       if (conn == o->conn) {
         wl_pointer_leave(conn, o->id, wl_pointer_serial, surface->obj->id);
         if (o->version >= WL_POINTER_FRAME_SINCE)
           wl_pointer_frame(conn, o->id);
+        ptr->seat->last_serial = wl_pointer_serial;
       }
     }
   }
@@ -98,8 +109,12 @@ static void leave(struct chrm_seat *seat, int devs) {
     conn = surface->obj->conn;
 
     chrm_list_for_each(seat->keyboards, o) {
+      struct chrm_wl_keyboard *kbd = o->data;
+      kbd->serials[CHRM_WL_KEYBOARD_SERIAL_LEAVE] = wl_keyboard_serial;
+
       if (conn == o->conn) {
         wl_keyboard_leave(conn, o->id, wl_keyboard_serial, surface->obj->id);
+        kbd->seat->last_serial = wl_keyboard_serial;
       }
     }
   }
@@ -139,11 +154,18 @@ static void press(struct chrm_seat *seat, int32_t key, int pressed,
   struct chrm_wl_object *o;
   chrm_list_for_each(seat->keyboards, o) {
     if (o->conn == conn) {
+      struct chrm_wl_keyboard *kbd = o->data;
+      kbd->serials[CHRM_WL_KEYBOARD_SERIAL_KEY]       = serial;
+      kbd->serials[CHRM_WL_KEYBOARD_SERIAL_MODIFIERS] = serial2;
+
       wl_keyboard_key(conn, o->id, serial, chrm_since_start_ms(), 
                       key, pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED);
+      kbd->seat->last_serial = serial;
 
-      if (send_mods)
+      if (send_mods) {
         wl_keyboard_modifiers(conn, o->id, serial2, mods_depressed, mods_latched, mods_locked, group);
+        kbd->seat->last_serial = serial2;
+      }
 
     }
   }
@@ -191,7 +213,7 @@ static int on_wl_pointer_release(struct chrm_wl_connection *conn, chrm_wl_args a
   if (seat->pointer_focus && seat->pointer_focus->obj->conn == conn)
     seat->pointer_focus = NULL;
 
-  chrm_list_remove(&seat->pointers, self);
+  chrm_list_remove(seat->pointers, self);
   return 0;
 }
 
@@ -202,7 +224,7 @@ static int on_wl_keyboard_release(struct chrm_wl_connection *conn, chrm_wl_args 
   if (seat->keyboard_focus && seat->keyboard_focus->obj->conn == conn)
     seat->keyboard_focus = NULL;
 
-  chrm_list_remove(&seat->keyboards, self);
+  chrm_list_remove(seat->keyboards, self);
   return 0;
 }
 
@@ -244,7 +266,7 @@ struct chrm_seat *chrm_seat_init() {
 void chrm_seat_free(struct chrm_seat *seat) { 
   chrm_list_destroy(seat->keyboards);
   chrm_list_destroy(seat->pointers);
-  free(seat); 
+  chrm_unref(seat); 
 }
 
 void chrm_seat_pointer_focus(struct chrm_seat *seat, struct chrm_wl_surface *surface, double x, double y) {
@@ -298,7 +320,11 @@ void chrm_seat_pointer_button(struct chrm_seat *seat, uint32_t button, int press
   struct chrm_wl_object *o;
   chrm_list_for_each(seat->pointers, o) {
     if (o->conn == conn) {
+      struct chrm_wl_pointer *ptr = o->data;
       wl_pointer_button(conn, o->id, serial, chrm_since_start_ms(), button, pressed);
+      seat->ptr_state.button = button;
+      seat->ptr_state.pressed = pressed;
+      ptr->serials[CHRM_WL_POINTER_SERIAL_BUTTON] = serial;
       if (o->version >= WL_POINTER_FRAME_SINCE)
         wl_pointer_frame(conn, o->id);
     }

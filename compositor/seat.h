@@ -26,6 +26,8 @@ struct chrm_seat {
 
   struct {
     double x, y;
+    uint32_t button;
+    int pressed;
   } ptr_state;
 
   struct wl_surface   wl_surface;

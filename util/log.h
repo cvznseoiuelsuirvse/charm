@@ -8,8 +8,8 @@
 #include "wayland/server.h"
 
 enum chrm_log_level {
-	CHRM_LOG_ERROR   = 1,
-	CHRM_LOG_INFO 	  = 1 << 1,
+	CHRM_LOG_ERROR   = 1 << 0,
+	CHRM_LOG_INFO 	 = 1 << 1,
 	CHRM_LOG_DEBUG   = 1 << 2,
 	CHRM_LOG_WARNING = 1 << 3,
 	CHRM_LOG_WAYLAND = 1 << 4,

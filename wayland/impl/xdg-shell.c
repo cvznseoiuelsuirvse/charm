@@ -4,111 +4,43 @@
 #include "wayland/types.h"
 
 #include "wayland/display.h"
-#include "wayland/proto/xdg-shell.h"
+#include "wayland/impl/wayland.h"
 #include "wayland/impl/xdg-shell.h"
 #include "wayland/proto/wayland.h"
-#include "wayland/impl/wayland.h"
+#include "wayland/proto/xdg-shell.h"
+#include "wayland/util.h"
 
 #include "util/mem.h"
-#include "util/log.h"
-
-static void calc_popup_coords(struct chrm_xdg_surface *surface, int32_t *x, int32_t *y) {
-  struct chrm_xdg_positioner *popup = surface->popup.positioner;
-
-  int32_t anchor_x, anchor_y;
-  int32_t dx, dy;
-
-  switch (popup->anchor) {
-    case XDG_POSITIONER_ANCHOR_RIGHT:
-    case XDG_POSITIONER_ANCHOR_TOP_RIGHT:
-    case XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT:
-      anchor_x = popup->anchor_rect.width;
-      break;
-
-    case XDG_POSITIONER_ANCHOR_TOP:
-    case XDG_POSITIONER_ANCHOR_BOTTOM:
-      anchor_x = popup->anchor_rect.width / 2;
-      break;
-
-    default:
-      anchor_x = 0;
-      break;
-  }
-
-  switch (popup->anchor) {
-    case XDG_POSITIONER_ANCHOR_BOTTOM:
-    case XDG_POSITIONER_ANCHOR_BOTTOM_LEFT:
-    case XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT:
-      anchor_y = popup->anchor_rect.height;
-      break;
-
-    case XDG_POSITIONER_ANCHOR_LEFT:
-    case XDG_POSITIONER_ANCHOR_RIGHT:
-      anchor_y = popup->anchor_rect.height / 2;
-      break;
-
-    default:
-      anchor_y = 0;
-      break;
-  }
-
-  switch (popup->gravity) {
-    case XDG_POSITIONER_GRAVITY_LEFT:
-    case XDG_POSITIONER_GRAVITY_TOP_LEFT:
-    case XDG_POSITIONER_GRAVITY_BOTTOM_LEFT:
-      dx = -popup->width;
-      break;
-
-    case XDG_POSITIONER_GRAVITY_TOP:
-    case XDG_POSITIONER_GRAVITY_BOTTOM:
-      dx = -popup->width / 2;
-      break;
-
-    default:
-      dx = 0;
-      break;
-  }
-
-  switch (popup->gravity) {
-    case XDG_POSITIONER_GRAVITY_TOP:
-    case XDG_POSITIONER_GRAVITY_TOP_LEFT:
-    case XDG_POSITIONER_GRAVITY_TOP_RIGHT:
-      dy = -popup->height;
-      break;
-
-    case XDG_POSITIONER_GRAVITY_LEFT:
-    case XDG_POSITIONER_GRAVITY_RIGHT:
-      dy = -popup->height / 2;
-      break;
-
-    default:
-      dy = 0;
-      break;
-  }
-
-  *x = popup->anchor_rect.x + popup->x + anchor_x + dx;
-  *y = popup->anchor_rect.y + popup->y + anchor_y + dy;
-}
 
 void chrm_xdg_surface_state_apply(struct chrm_xdg_surface *surface) {
   struct chrm_xdg_surface_state *p = &surface->pending;
   struct chrm_xdg_surface_state *a = &surface->active;
+  enum chrm_wl_surface_roles role = surface->surface->role;
 
-  if (surface->surface->role == CHRM_WL_SURFACE_ROLE_XDG_POPUP ||
-      surface->surface->role == CHRM_WL_SURFACE_ROLE_XDG_TOPLEVEL) {
+  if (role == CHRM_WL_SURFACE_ROLE_XDG_POPUP ||
+      role == CHRM_WL_SURFACE_ROLE_XDG_TOPLEVEL) {
     surface->init_pending = !surface->initialized;
     surface->initialized = 1;
   }
 
-  if (p->commited & CHRM_XDG_SURFACE_STATE_MAX_SIZE) {
-    a->max = p->max;
-  }
-
-  if (p->commited & CHRM_XDG_SURFACE_STATE_MIN_SIZE) {
-    a->min = p->min;
-  }
   if (p->commited & CHRM_XDG_SURFACE_STATE_GEO) {
     a->geo = p->geo;
+  }
+
+  p->commited = 0;
+}
+
+void chrm_xdg_toplevel_state_apply(struct chrm_xdg_toplevel *toplevel) {
+  struct chrm_xdg_toplevel_state *p = &toplevel->pending;
+  struct chrm_xdg_toplevel_state *a = &toplevel->active;
+
+  if (p->commited & CHRM_XDG_TOPLEVEL_STATE_MAX_SIZE) {
+    a->max_width = p->max_width;
+    a->max_height = p->max_height;
+  }
+  if (p->commited & CHRM_XDG_TOPLEVEL_STATE_MIN_SIZE) {
+    a->min_width = p->min_width;
+    a->min_height = p->min_height;
   }
 
   p->commited = 0;
@@ -131,16 +63,13 @@ int xdg_wm_base_get_xdg_surface(struct chrm_wl_connection *conn, union chrm_wl_a
     chrm_wl_error_set_and_return(args[0].o, WL_DISPLAY_ERROR_NO_MEMORY, "failed to calloc chrm_xdg_surface");
 
 
-  xdg_surface->surface = wl_surface;
-  chrm_ref(wl_surface);
-
-  wl_surface->xdg_surface = xdg_surface;
-  chrm_ref(xdg_surface);
+  chrm_wl_add_mutual(xdg_surface->surface, wl_surface, xdg_surface->surface->xdg_surface, xdg_surface);
 
   xdg_surface->obj =
       chrm_wl_object_add(conn, xdg_surface_id, self->version,
                       chrm_wl_interface_get("xdg_surface"), xdg_surface);
 
+  xdg_surface->children = chrm_list_new();
   return 0;
 }
 
@@ -160,36 +89,30 @@ int xdg_surface_ack_configure(struct chrm_wl_connection *conn, union chrm_wl_arg
     return -1;
   }
   
-  xs->ack_configure = serial;
+  xs->configures[CHRM_XDG_SURFACE_CONFIGURE_ACK_CONFIGURE] = serial;
   return 0;
 }
 
 int xdg_surface_destroy(struct chrm_wl_connection *conn, union chrm_wl_arg *args) {
   chrm_wl_object_id xdg_surface_id = args[0].o;
-  struct chrm_xdg_surface *xdg_surface = chrm_wl_object_get(conn, xdg_surface_id)->data;
+  struct chrm_xdg_surface *surface = chrm_wl_object_get(conn, xdg_surface_id)->data;
+  struct chrm_xdg_toplevel *toplevel = surface->xdg_toplevel;
+  struct chrm_xdg_popup *popup = surface->xdg_popup;
 
-  if (xdg_surface->children) {
-    struct chrm_xdg_surface *s;
-    chrm_list_for_each(xdg_surface->children, s) {
-      s->parent = NULL;
-      chrm_unref(s);
-      chrm_unref(xdg_surface);
+  if (surface->children) {
+    struct chrm_xdg_popup *popup;
+    chrm_list_for_each(surface->children, popup) {
+      chrm_unref(popup->parent); popup->parent = NULL;
+      chrm_unref(popup);
     }
-    chrm_list_destroy(xdg_surface->children);
+    chrm_list_destroy(surface->children);
+    surface->children = NULL;
   }
 
-  if (xdg_surface->surface) {
-    xdg_surface->surface->xdg_surface = NULL;
-    chrm_unref(xdg_surface->surface);
+  if (surface->surface) chrm_wl_unref_mutual(surface->surface->xdg_surface, surface->surface);
 
-    xdg_surface->surface = NULL;
-    chrm_unref(xdg_surface);
-  }
-
-  if (xdg_surface->popup.positioner) {
-    chrm_unref(xdg_surface->popup.positioner);
-    xdg_surface->popup.positioner = NULL;
-  }
+  if (toplevel) chrm_wl_unref_mutual(surface->xdg_toplevel->xdg_surface, surface->xdg_toplevel);
+  if (popup)    chrm_wl_unref_mutual(surface->xdg_popup->xdg_surface, surface->xdg_popup);
 
   chrm_wl_object_del(conn, xdg_surface_id);
   return 0;
@@ -224,110 +147,138 @@ int xdg_surface_get_toplevel(struct chrm_wl_connection *conn, union chrm_wl_arg 
     chrm_wl_error_set_and_return(self->id, XDG_SURFACE_ERROR_ALREADY_CONSTRUCTED, "specified surface already has a role");
 
   xdg_surface->surface->role = CHRM_WL_SURFACE_ROLE_XDG_TOPLEVEL;
-  chrm_ref(xdg_surface);
 
-  xdg_surface->toplevel.obj =
+  struct chrm_xdg_toplevel *toplevel = chrm_malloc(sizeof(*toplevel));
+  if (!toplevel)
+    chrm_wl_error_set_and_return(self->id, WL_DISPLAY_ERROR_NO_MEMORY, "failed to allocate chrm_xdg_toplevel");
+
+  chrm_wl_add_mutual(xdg_surface->xdg_toplevel, toplevel, xdg_surface->xdg_toplevel->xdg_surface, xdg_surface);
+  toplevel->obj =
       chrm_wl_object_add(conn, xdg_toplevel_id, self->version,
-                      chrm_wl_interface_get("xdg_toplevel"), xdg_surface);
+                         chrm_wl_interface_get("xdg_toplevel"), toplevel);
 
+  toplevel->children = chrm_list_new();
 
   return 0;
 }
 
 int xdg_toplevel_set_app_id(struct chrm_wl_connection *conn, union chrm_wl_arg *args) {
-  struct chrm_xdg_surface *surface = chrm_wl_self(conn, args)->data;
-  if (surface->toplevel.app_id)
-    free(surface->toplevel.app_id);
-  surface->toplevel.app_id = strdup(args[1].s);
+  struct chrm_xdg_toplevel *toplevel = chrm_wl_self(conn, args)->data;
+  if (toplevel->app_id) free(toplevel->app_id);
+  toplevel->app_id = strdup(args[1].s);
   return 0;
 }
 
 int xdg_toplevel_set_title(struct chrm_wl_connection *conn, union chrm_wl_arg *args) {
-  struct chrm_xdg_surface *surface = chrm_wl_self(conn, args)->data;
-  if (surface->toplevel.title)
-    free(surface->toplevel.title);
-
-  surface->toplevel.title = strdup(args[1].s);
+  struct chrm_xdg_toplevel *toplevel = chrm_wl_self(conn, args)->data;
+  if (toplevel->title) free(toplevel->title);
+  toplevel->title = strdup(args[1].s);
   return 0;
 }
 
+int xdg_toplevel_move(struct chrm_wl_connection *conn, chrm_wl_args args) { return 0; }
+
 int xdg_toplevel_set_min_size(struct chrm_wl_connection *conn, union chrm_wl_arg *args) {
-  struct chrm_xdg_surface *surface = chrm_wl_self(conn, args)->data;
+  struct chrm_xdg_toplevel *toplevel = chrm_wl_self(conn, args)->data;
 
   chrm_wl_int min_width = args[1].i;
   chrm_wl_int min_height = args[2].i;
 
-  surface->pending.min.width = min_width;
-  surface->pending.min.height = min_height;
+  toplevel->pending.min_width = min_width;
+  toplevel->pending.min_height = min_height;
 
-  surface->pending.commited |= CHRM_XDG_SURFACE_STATE_MIN_SIZE;
+  toplevel->pending.commited |= CHRM_XDG_TOPLEVEL_STATE_MIN_SIZE;
   return 0;
 }
 
 int xdg_toplevel_set_max_size(struct chrm_wl_connection *conn, union chrm_wl_arg *args) {
-  struct chrm_xdg_surface *surface = chrm_wl_self(conn, args)->data;
+  struct chrm_xdg_toplevel *toplevel = chrm_wl_self(conn, args)->data;
 
   chrm_wl_int max_width = args[1].i;
   chrm_wl_int max_height = args[2].i;
 
-  surface->pending.max.width =  max_width;
-  surface->pending.max.height = max_height;
+  toplevel->pending.max_width = max_width;
+  toplevel->pending.max_height = max_height;
 
-  surface->pending.commited |= CHRM_XDG_SURFACE_STATE_MAX_SIZE;
+  toplevel->pending.commited |= CHRM_XDG_TOPLEVEL_STATE_MAX_SIZE;
   return 0;
 }
 
-int xdg_toplevel_set_parent(struct chrm_wl_connection *conn, union chrm_wl_arg *args) { return 0; }
-
-int _xdg_toplevel_set_parent(struct chrm_wl_connection *conn, union chrm_wl_arg *args) {
+int xdg_toplevel_set_parent(struct chrm_wl_connection *conn, union chrm_wl_arg *args) {
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
+  struct chrm_xdg_toplevel *toplevel = self->data;
+  struct chrm_xdg_toplevel *parent = toplevel->parent;
 
-  struct chrm_xdg_surface *xdg_surface = self->data;
-  chrm_wl_object_id xdg_parent_id = args[1].o;
-  
-  if (self->id == xdg_parent_id)
+  chrm_wl_object_id xdg_toplevel_id = args[1].o;
+  if (xdg_toplevel_id == self->id)
     chrm_wl_error_set_and_return(args[0].o, XDG_TOPLEVEL_ERROR_INVALID_PARENT,
                               "parent and child cannot be the same objects");
 
-  if (!xdg_parent_id) {
-    if (xdg_surface->parent) {
-      chrm_list_remove(&xdg_surface->parent->children, xdg_surface);
-      chrm_unref(xdg_surface);
+  if (!xdg_toplevel_id && parent) {
+    struct chrm_xdg_toplevel *c;
+    chrm_list_for_each(parent->children, c) {
+      if (c == toplevel) {
+        chrm_list_remove(parent->children, c);
+        chrm_unref(c);
+        break;
+      }
     }
-
-    xdg_surface->parent = NULL;
+    chrm_unref(toplevel->parent);
+    toplevel->parent = NULL;
     return 0;
-  }
 
-  struct chrm_xdg_surface *xdg_parent = chrm_wl_object_get(conn, xdg_parent_id)->data;
+  } else if (!xdg_toplevel_id && !parent) 
+    return 0;
+  
+  struct chrm_wl_object *xdg_toplevel;
+  CHRM_WL_CHECK_IF_REGISTERED(xdg_toplevel_id, xdg_toplevel);
+  parent = xdg_toplevel->data;
 
-  if (!xdg_parent->children)
-    xdg_parent->children = chrm_list_new();
+  if (parent && !parent->xdg_surface->surface->mapped) return 0;
+  
+  toplevel->parent = parent;
+  chrm_ref(parent);
 
-  chrm_list_push(xdg_parent->children, xdg_surface, 0);
-  chrm_ref(xdg_surface);
-
-  xdg_surface->parent = xdg_parent;
-  chrm_ref(xdg_parent);
-
+  chrm_list_push(parent->children, toplevel, 0);
+  chrm_ref(toplevel);
   return 0;
 }
 
 int xdg_toplevel_destroy(struct chrm_wl_connection *conn, union chrm_wl_arg *args) {
-  struct chrm_xdg_surface *xdg_surface = chrm_wl_self(conn, args)->data;
-  struct chrm_xdg_surface *parent = xdg_surface->parent;
+  struct chrm_wl_object *self = chrm_wl_self(conn, args);
+  struct chrm_xdg_toplevel *toplevel = self->data;
+  struct chrm_xdg_surface  *surface  = toplevel->xdg_surface;
+  struct chrm_xdg_toplevel *parent   = toplevel->parent;
 
   if (parent) {
-    chrm_list_remove(&parent->children, xdg_surface);
-    // chrm_unref(xdg_surface);
-    chrm_unref(parent);
+    chrm_unref(toplevel);
+    chrm_list_remove(parent->children, toplevel);
+
+    chrm_unref(toplevel->parent);
+    toplevel->parent = NULL;
   }
 
-  if (xdg_surface->surface)         xdg_surface->surface->role = 0;
-  if (xdg_surface->toplevel.title)  free(xdg_surface->toplevel.title);
-  if (xdg_surface->toplevel.app_id) free(xdg_surface->toplevel.app_id);
+  struct chrm_xdg_toplevel *c;
+  chrm_list_for_each(toplevel->children, c) {
+    c->parent = toplevel->parent;
+    if (toplevel->parent) {
+      chrm_ref(toplevel->parent);
+      chrm_list_push(toplevel->parent->children, c, 0);
+      // no need to ref a child because it already holds a ref from
+      // xdg_toplevel.set_parent
+    }
+  }
 
-  chrm_wl_object_del(conn, args[0].o);
+  if (surface) surface->surface->role = 0;
+  if (toplevel->title)  free(toplevel->title);
+  if (toplevel->app_id) free(toplevel->app_id);
+
+  if (surface) chrm_wl_unref_mutual(toplevel->xdg_surface->xdg_toplevel, toplevel->xdg_surface);
+
+  chrm_list_destroy(toplevel->children);
+  toplevel->children = NULL;
+
+  chrm_wl_object_del(conn, self->id);
   return 0;
 }
 
@@ -391,98 +342,130 @@ int xdg_positioner_destroy(struct chrm_wl_connection *conn, union chrm_wl_arg *a
 
 int xdg_surface_get_popup(struct chrm_wl_connection *conn, union chrm_wl_arg *args) {
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
-  chrm_wl_new_id xdg_popup_id = args[1].n;
+  struct chrm_xdg_surface *surface = self->data;
 
-  struct chrm_wl_object *parent_surface;
-  struct chrm_wl_object *positioner;
+  chrm_wl_new_id xdg_popup_id      = args[1].n;
+  chrm_wl_new_id xdg_surface_id    = args[2].o;
+  chrm_wl_new_id xdg_positioner_id = args[3].o;
+
+  struct chrm_wl_object *xdg_surface = NULL;
+  struct chrm_wl_object *xdg_positioner;
 
   CHRM_WL_CHECK_IF_NOT_REGISTERED(xdg_popup_id);
-  CHRM_WL_CHECK_IF_REGISTERED(args[2].o, parent_surface);
-  CHRM_WL_CHECK_IF_REGISTERED(args[3].o, positioner);
 
-  struct chrm_xdg_surface *xdg_surface = self->data;
-  struct chrm_xdg_surface *xdg_surface_parent = parent_surface->data;
-  struct chrm_xdg_positioner *xdg_positioner = positioner->data;
+  if (xdg_surface_id) {
+    CHRM_WL_CHECK_IF_REGISTERED(xdg_surface_id, xdg_surface);
+  }
+
+  CHRM_WL_CHECK_IF_REGISTERED(xdg_positioner_id, xdg_positioner);
+
   
-  if (xdg_surface->surface->role)
-    chrm_wl_error_set_and_return(self->id, XDG_SURFACE_ERROR_ALREADY_CONSTRUCTED, "specified surface already has a role");
+  if (surface->surface->role)
+    chrm_wl_error_set_and_return(self->id,
+                                 XDG_SURFACE_ERROR_ALREADY_CONSTRUCTED,
+                                 "specified surface already has a role (%s)",
+                                 role_to_string(surface->surface->role));
 
-  xdg_surface->surface->role = CHRM_WL_SURFACE_ROLE_XDG_POPUP;
+  surface->surface->role = CHRM_WL_SURFACE_ROLE_XDG_POPUP;
 
-  xdg_surface->parent = xdg_surface_parent;
-  chrm_ref(xdg_surface_parent);
+  struct chrm_xdg_positioner *positioner = xdg_positioner->data;
+  struct chrm_xdg_surface *parent = xdg_surface ? xdg_surface->data : NULL;
 
-  xdg_surface->popup.positioner = xdg_positioner;
-  chrm_ref(xdg_positioner);
+  struct chrm_xdg_popup *popup = chrm_malloc(sizeof(*popup));
+  if (!popup)
+    chrm_wl_error_set_and_return(self->id, WL_DISPLAY_ERROR_NO_MEMORY, "failed to allocate chrm_xdg_popup");
 
-  if (!xdg_surface_parent->children)
-    xdg_surface_parent->children = chrm_list_new();
+  if (parent) {
+    chrm_list_push(parent->children, popup, 0);
+    chrm_ref(popup);
 
-  chrm_list_push(xdg_surface_parent->children, xdg_surface, 0);
-  chrm_ref(xdg_surface);
+    popup->parent = parent->surface;
+    chrm_ref(parent);
+  }
 
-  chrm_ref(xdg_surface);
-  chrm_wl_object_add(conn, args[1].n, self->version, chrm_wl_interface_get("xdg_popup"), xdg_surface);
+  chrm_wl_add_mutual(surface->xdg_popup, popup, surface->xdg_popup->xdg_surface, surface);
 
-  calc_popup_coords(xdg_surface, &xdg_surface->popup.x, &xdg_surface->popup.y);
+  popup->positioner = positioner;
+  chrm_ref(positioner);
 
-  chrm_log(CHRM_LOG_DEBUG, "popup#%d (%d %d %d) %dx%d x=%d y=%d", xdg_popup_id, 
-      xdg_positioner->anchor, xdg_positioner->gravity, xdg_positioner->constraint_adjustment,
-      xdg_positioner->width, xdg_positioner->height,
-      xdg_surface->popup.x, xdg_surface->popup.y);
+  popup->obj = chrm_wl_object_add(conn, xdg_popup_id, self->version, chrm_wl_interface_get("xdg_popup"), popup);
 
-  xdg_popup_configure(conn, xdg_popup_id, xdg_surface->popup.x,
-                      xdg_surface->popup.y, xdg_positioner->width,
-                      xdg_positioner->height);
+  return 0;
+}
 
-  xdg_surface_configure(conn, xdg_surface->obj->id, chrm_wl_serial());
+int xdg_popup_grab(struct chrm_wl_connection *conn, chrm_wl_args args) {
+  struct chrm_wl_object *self = chrm_wl_self(conn, args);
+  struct chrm_xdg_popup *popup = self->data;
+
+  if (popup->xdg_surface->initialized)
+    chrm_wl_error_set_and_return(self->id, XDG_POPUP_ERROR_INVALID_GRAB, "grab after initial commit");
+
+  chrm_wl_object_id wl_seat_id = args[1].o;
+  struct chrm_wl_object *wl_seat;
+  CHRM_WL_CHECK_IF_REGISTERED(wl_seat_id, wl_seat);
+
+  chrm_wl_uint serial = args[2].i;
+
+  struct chrm_wl_seat *seat = wl_seat->data;
+
+  struct chrm_wl_pointer *pointer = seat->wl_pointer;
+  struct chrm_wl_keyboard *keyboard = seat->wl_keyboard;
+
+  int valid_ptr_serial = pointer && pointer->serials[CHRM_WL_POINTER_SERIAL_BUTTON] == serial;
+  int valid_kbd_serial = keyboard && keyboard->serials[CHRM_WL_KEYBOARD_SERIAL_KEY] == serial;
+  int valid_serial = valid_ptr_serial || valid_kbd_serial;
+
+  if (!valid_serial)
+    xdg_popup_popup_done(conn, self->id);
+  else
+    popup->grab = 1;
 
   return 0;
 }
 
 int xdg_popup_reposition(struct chrm_wl_connection *conn, chrm_wl_args args) {
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
-  struct chrm_xdg_surface *xdg_surface = self->data;
+  struct chrm_xdg_popup *popup = self->data;
 
-  struct chrm_wl_object *positioner;
-  CHRM_WL_CHECK_IF_REGISTERED(args[1].o, positioner);
-  struct chrm_xdg_positioner *xdg_positioner = positioner->data;
+  chrm_wl_object_id xdg_positioner_id = args[1].o;
 
-  chrm_wl_uint token = args[2].u;
+  struct chrm_wl_object *xdg_positioner;
+  CHRM_WL_CHECK_IF_REGISTERED(xdg_positioner_id, xdg_positioner);
 
+  struct chrm_xdg_positioner *positioner = xdg_positioner->data;
+  if (popup->positioner) chrm_unref(popup->positioner);
 
-  if (xdg_surface->popup.positioner)
-    chrm_unref(xdg_surface->popup.positioner);
+  popup->positioner = positioner;
+  chrm_ref(popup->positioner);
 
-  xdg_surface->popup.positioner = xdg_positioner;
-  chrm_ref(xdg_surface->popup.positioner);
-
-  calc_popup_coords(xdg_surface, &xdg_surface->popup.x, &xdg_surface->popup.y);
-
-  xdg_popup_repositioned(conn, self->id, token);
-
-  xdg_popup_configure(conn, self->id, xdg_surface->popup.x,
-                      xdg_surface->popup.y, xdg_positioner->width,
-                      xdg_positioner->height);
-
-  xdg_surface_configure(conn, xdg_surface->obj->id, chrm_wl_serial());
   return 0;
 }
 
 
 int xdg_popup_destroy(struct chrm_wl_connection *conn, union chrm_wl_arg *args) {
-  struct chrm_xdg_surface *xdg_surface = chrm_wl_self(conn, args)->data;
+  struct chrm_wl_object *self = chrm_wl_self(conn, args);
+  struct chrm_xdg_popup *popup = self->data;
+  struct chrm_xdg_surface *parent = popup->parent && popup->parent->xdg_surface ? popup->parent->xdg_surface: NULL;
+  struct chrm_xdg_positioner *positioner = popup->positioner;
 
-  xdg_surface->surface->role = 0;
+  if (parent) {
+    chrm_list_remove(parent->children, popup);
+    chrm_unref(popup);
 
-  chrm_list_remove(&xdg_surface->parent->children, xdg_surface);
-  chrm_unref(xdg_surface);
-  chrm_unref(xdg_surface->parent);
+    popup->parent = NULL;
+    chrm_unref(parent);
+  }
 
-  chrm_unref(xdg_surface->popup.positioner);
-  xdg_surface->popup.positioner = NULL;
-  xdg_surface->popup.x = 0;
-  xdg_surface->popup.y = 0;
+  if (positioner) {
+    chrm_unref(positioner);
+    popup->positioner = NULL;
+  }
+
+  popup->xdg_surface->surface->role = 0;
+  chrm_wl_unref_mutual(popup->xdg_surface->xdg_popup, popup->xdg_surface);
+
+  popup->x = 0;
+  popup->y = 0;
 
   chrm_wl_object_del(conn, args[0].o);
   return 0;

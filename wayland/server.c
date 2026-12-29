@@ -79,11 +79,6 @@ static int connection_read(struct chrm_wl_connection *conn, uint8_t *buffer,
   return received;
 }
 
-// void chrm_wl_connection_callback_done(struct chrm_wl_connection *conn, chrm_wl_object_id id) {
-//     wl_callback_done(conn, id, chrm_wl_serial());
-//     chrm_wl_object_del(conn, id);
-// }
-
 int chrm_wl_connection_flush(struct chrm_wl_connection *conn) {
   int bytes_sent;
   int send_fds_size = conn->send_fd_n * sizeof(*conn->send_fds);
@@ -461,7 +456,7 @@ struct chrm_wl_object *chrm_wl_object_add(struct chrm_wl_connection *conn, chrm_
   } else if (id == CHRM_WL_OBJECT_NEW_SERVER_ID) {
     chrm_wl_object_id free_id = chrm_bitmap_get_free(conn->server_id_pool);
     chrm_bitmap_set(conn->server_id_pool, free_id);
-    id = free_id + 0xFF000000;
+    id = conn->last_server_id = free_id + 0xFF000000;
 
   } else {
     chrm_bitmap_set(conn->server_id_pool, id - 1);

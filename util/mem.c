@@ -7,7 +7,8 @@
 struct metadata {
   size_t ref_count;
   char loc[128];
-  void (*defer)(void *);
+  void (*defer)(void *, void *);
+  void *defer_userdata;
 };
 
 
@@ -30,10 +31,11 @@ void *_c_malloc(size_t size, char *filepath, int line) {
   return m + 1; // == return (void *)m + sizeof(struct metadata)
 }
 
-void chrm_defer(void *data, void (*func)(void *)) {
+void chrm_defer(void *data, void (*func)(void *, void *), void *userdata) {
   struct metadata *m = (struct metadata *)data - 1;
   chrm_log(CHRM_LOG_DEBUG, "defer function for %p is set to %p", data, func);
   m->defer = func;
+  m->defer_userdata = userdata;
 }
 
 void chrm_ref(void *data) {
@@ -50,7 +52,7 @@ void chrm_unref(void *data) {
   if (m->ref_count == 0) {
     if (m->defer) {
       chrm_log(CHRM_LOG_DEBUG, "deferring %p", m);
-      m->defer(data);
+      m->defer(data, m->defer_userdata);
     }
     free((struct metadata *)data - 1);
   }

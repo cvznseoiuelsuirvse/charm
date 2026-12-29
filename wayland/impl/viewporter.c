@@ -16,11 +16,11 @@ int chrm_wp_viewport_state_apply(struct chrm_wp_viewport *vp) {
     if (surface->pending.buffer) {
       chrm_wl_int width, height;
       if (surface->pending.buffer->dma) {
-        width = surface->pending.buffer->dma->width;
-        height = surface->pending.buffer->dma->height;
+        width = surface->pending.buffer->dma->params.width;
+        height = surface->pending.buffer->dma->params.height;
       } else {
-        width = surface->pending.buffer->shm->width;
-        height = surface->pending.buffer->shm->height;
+        width = surface->pending.buffer->shm->params.width;
+        height = surface->pending.buffer->shm->params.height;
       }
 
       if (vp->pending.src.x + vp->pending.src.width > width || vp->pending.src.y + vp->pending.src.height > height)

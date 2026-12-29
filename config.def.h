@@ -30,9 +30,8 @@ static uint32_t border_width = 1;
 static const char *cursor_theme   = "default";
 static const uint32_t cursor_size = 32;
 
-#define BACKGROUND1    0x000000ff
-#define BACKGROUND2    0x444444ff
-#define BACKGROUND4    0xffffffff
+#define BG_UNFOCUS     0x000000ff 
+#define BG_FOCUS       0x444444ff 
 #define BORDER_UNFOCUS 0x444444ff
 #define BORDER_FOCUS   0x777777ff 
 #define BORDER_URGENT  0xffffffff 
@@ -46,31 +45,31 @@ static const struct bar_config bar_cfg = {
 
   .tag = {
       .font_active         = COLOR_TO_BYTES(FONT_FOCUS),
+      .background_active   = COLOR_TO_BYTES(BG_FOCUS),
       .font_inactive       = COLOR_TO_BYTES(FONT_UNFOCUS),
+      .background_inactive = COLOR_TO_BYTES(BG_UNFOCUS),
       .font_urgent         = COLOR_TO_BYTES(FONT_URGENT),
-      .background_active   = COLOR_TO_BYTES(BACKGROUND2),
-      .background_inactive = COLOR_TO_BYTES(BACKGROUND2),
-      .background_urgent   = COLOR_TO_BYTES(BACKGROUND4),
+      .background_urgent   = COLOR_TO_BYTES(BG_FOCUS),
   },
 
   .layout = {
-      .font_color          = COLOR_TO_BYTES(FONT_FOCUS),
-      .background_color    = COLOR_TO_BYTES(BACKGROUND2),
+      .font_color          = COLOR_TO_BYTES(FONT_UNFOCUS),
+      .background_color    = COLOR_TO_BYTES(BG_UNFOCUS),
   },
 
   .title = {
       .font_color          = COLOR_TO_BYTES(FONT_FOCUS),
-      .background_color    = COLOR_TO_BYTES(BACKGROUND1),
+      .background_color    = COLOR_TO_BYTES(BG_FOCUS),
   },
 
   .text = {
       .font_color          = COLOR_TO_BYTES(FONT_UNFOCUS),
-      .background_color    = COLOR_TO_BYTES(BACKGROUND2),
+      .background_color    = COLOR_TO_BYTES(BG_UNFOCUS),
   },
 
 };
 
-static const uint32_t background_color[4] = COLOR_TO_BYTES(BACKGROUND1);
+static const uint32_t background_color[4] = COLOR_TO_BYTES(BG_UNFOCUS);
 static const uint32_t border_active[4]    = COLOR_TO_BYTES(BORDER_FOCUS);
 static const uint32_t border_inactive[4]  = COLOR_TO_BYTES(BORDER_UNFOCUS);
 static const uint32_t border_urgent[4]    = COLOR_TO_BYTES(BORDER_URGENT);

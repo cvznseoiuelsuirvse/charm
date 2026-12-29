@@ -1,10 +1,6 @@
-#include <stdlib.h>
-#include <xf86drm.h>
-#include <xf86drmMode.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <time.h>
-#include <assert.h>
 
 #include "wayland/display.h"
 
@@ -12,20 +8,18 @@
 #include "wayland/impl/ext-image-copy-capture-v1.h"
 #include "wayland/proto/wayland-drm.h"
 
+#include "render/b_allocator.h"
+#include "render/renderer.h"
+
 #include "output/output.h"
 #include "output/drm/drm.h"
 #include "output/drm/syncobj.h"
-
-#include "render/gl/gles.h"
-#include "render/framebuffer.h"
-#include "render/gl/egl.h"
 
 #include "util/log.h"
 #include "util/mem.h"
 #include "util/event_loop.h"
 #include "util/callback.h"
 #include "util/helpers.h"
-
 
 static int open_gpu(struct chrm_session *session) {
   char gpu_path[128];
@@ -78,13 +72,13 @@ static int create_swapchain(struct chrm_output *output, struct chrm_output_manag
   uint32_t width = mode->width;
   uint32_t height = mode->height;
 
-  output->swapchain.buffers[0] = chrm_framebuffer_create(mgr->renderer, mgr->drm_fd, mgr->gbm_device, width, height);
+  output->swapchain.buffers[0] = chrm_renderer_create_framebuffer(mgr->renderer, width, height);
   if (!(output->swapchain.buffers[0])) {
     chrm_log(CHRM_LOG_ERROR, "failed to create swapchain buffer[0]");
     return -1;
   }
 
-  output->swapchain.buffers[1] = chrm_framebuffer_create(mgr->renderer, mgr->drm_fd, mgr->gbm_device, width, height);
+  output->swapchain.buffers[1] = chrm_renderer_create_framebuffer(mgr->renderer, width, height);
   if (!(output->swapchain.buffers[1])) {
     chrm_log(CHRM_LOG_ERROR, "failed to create swapchain buffer[1]");
     return -1;
@@ -96,12 +90,12 @@ static int create_swapchain(struct chrm_output *output, struct chrm_output_manag
 }
 
 
-static void destroy_swapchain(struct chrm_output *output) {
+static void destroy_swapchain(struct chrm_renderer *renderer, struct chrm_output *output) {
   if (output->swapchain.buffers[0])
-    chrm_framebuffer_destroy(output->swapchain.buffers[0]);
+    chrm_renderer_destroy_framebuffer(renderer, output->swapchain.buffers[0]); 
 
   if (output->swapchain.buffers[1])
-    chrm_framebuffer_destroy(output->swapchain.buffers[1]);
+    chrm_renderer_destroy_framebuffer(renderer, output->swapchain.buffers[1]); 
 }
 
 static int wp_presentation_presented_on_pageflip(struct chrm_output *output,
@@ -139,6 +133,19 @@ static int wl_buffer_release_on_pageflip(struct chrm_output *output,
               unsigned int crtc_id, void *userdata) {
 
   struct chrm_wl_buffer *buf = userdata;
+  struct chrm_dmabuf *dma = buf->dma;
+
+  if (dma) {
+    // scannout_counter will be 0 only if its not being scanned out or it just
+    // finished. meaning we can't release it yet if its > 0
+    if (dma->scanout_counter) return 0;
+
+    if (dma->release_tl) {
+      if (chrm_drm_sync_object_signal(dma->release_tl, dma->release_point)) return -1;
+    }
+
+    dma->release_deferred = 0;
+  }
 
   if (buf->obj) {
     wl_buffer_release(buf->obj->conn, buf->obj->id);
@@ -173,21 +180,21 @@ static int wl_surface_frames_done_on_pageflip(struct chrm_output *output,
   return 0;
 }
 
-static int ext_image_copy_capture_frame_capture_on_schedule(
-    struct chrm_output_manager *mgr, struct chrm_output *output, void *userdata) {
+static int ext_image_copy_capture_frame_capture_on_schedule(struct chrm_output_manager *mgr, struct chrm_output *output, void *userdata) {
   struct chrm_ext_image_copy_capture_frame *frame = userdata;
   struct chrm_wl_buffer *buffer = frame->buffer;
-  struct chrm_framebuffer *back = chrm_output_backbuffer(output);
+  struct chrm_gbm_buffer *back = chrm_output_backbuffer(output);
 
   frame->captured = 1;
 
   if (buffer->dma) {
   } else if (buffer->shm) {
-    chrm_gles_read_pixels(mgr->renderer->gl, back->fbo, back->drm_format,
-                       frame->damage.x, frame->damage.y, 
-                       CLAMP((uint32_t)frame->damage.width, 0, output->current_mode->width), 
-                       CLAMP((uint32_t)frame->damage.height, 0, output->current_mode->height), 
-                       buffer->shm->base_ptr + buffer->shm->offset);
+    struct chrm_rawbuf_params *params = &buffer->shm->params;
+    chrm_renderer_read_pixels_into_raw(
+        mgr->renderer, back, frame->damage.x, frame->damage.y,
+        CLAMP((uint32_t)frame->damage.width, 0, output->current_mode->width),
+        CLAMP((uint32_t)frame->damage.height, 0, output->current_mode->height),
+        params->stride, params->base_ptr + params->offset);
   }
   return 0;
 }
@@ -219,14 +226,24 @@ static int ext_image_copy_capture_frame_ready_on_pageflip(struct chrm_output *ou
   return 0;
 } 
 
-static void page_flip_handler(int fd, unsigned int sequence,
+static void pageflip_handler(int fd, unsigned int sequence,
                               unsigned int tv_sec, unsigned int tv_usec,
                               unsigned int crtc_id, void *userdata) {
   struct chrm_output *output = userdata;
 
   output->swapchain.front ^= 1;
   output->waiting_for_flip = 0;
-  
+
+
+  struct chrm_dmabuf *old = output->scanout.active;
+  output->scanout.active = output->scanout.pending;
+  output->scanout.pending = NULL;
+
+  if (old) {
+    old->scanout_counter--;
+    chrm_unref(old);
+  }
+
   chrm_callback_notify_all(output->cb, chrm_output_events, pageflip, output,
                         sequence, tv_sec, tv_usec, crtc_id);
 
@@ -235,7 +252,7 @@ static void page_flip_handler(int fd, unsigned int sequence,
 static int handle_drm_event(struct chrm_output_manager *mgr) {
   drmEventContext ctx = {
     .version = DRM_EVENT_CONTEXT_VERSION,
-    .page_flip_handler2 = page_flip_handler,
+    .page_flip_handler2 = pageflip_handler,
   };
 
   if (drmHandleEvent(mgr->drm_fd, &ctx) < 0) {
@@ -250,10 +267,25 @@ static int schedule_pageflip(struct chrm_output_manager *mgr, struct chrm_output
   if (output->need_redraw && !output->waiting_for_flip) {
     chrm_callback_notify_all(output->cb, chrm_output_events, schedule, mgr, output);
 
-    int fence_fd;
-    if (mgr->renderer->egl->ext_support.KHR_fence_sync && output->timeline) {
+    int fence_fd = -1;
+    int fb_id;
+    if (output->scanout.pending) {
+      struct chrm_dmabuf *buf = output->scanout.pending;
+      if (buf->acquire_tl && (fence_fd = chrm_drm_export_sync_file(buf->acquire_tl, buf->acquire_point)) == -1) {
+        chrm_log(CHRM_LOG_ERROR, "failed to export fence fd from acquire timeline (direct scanout)");
+        ret = -1;
+        goto out;
+      }
+
+      fb_id = buf->fb_id;
+
+    } else {
+      fb_id = chrm_output_backbuffer(output)->fb_id;
+    }
+
+    if (!output->scanout.pending && output->timeline) {
       // save timeline_point and pass saved point so that even if export fails,
-      // counter is increased by 1 eitherway
+      // counter is still increased by 1
       uint64_t pt = output->timeline_point++;
       fence_fd = chrm_drm_export_sync_file(output->timeline, pt); 
       if (fence_fd == -1) {
@@ -262,22 +294,26 @@ static int schedule_pageflip(struct chrm_output_manager *mgr, struct chrm_output
         goto out;
       }
 
-    } else {
-      fence_fd = -1;
     }
-
+    
     if (chrm_drm_atomic_commit(mgr->drm_fd, output, output->current_mode,
                             DRM_MODE_ATOMIC_NONBLOCK | DRM_MODE_PAGE_FLIP_EVENT,
-                            output, fence_fd)) {
+                            output, fence_fd, fb_id)) {
       chrm_log(CHRM_LOG_ERROR, "failed to atomic commit");
+      if (output->scanout.pending) {
+        output->scanout.pending->scanout_counter--;
+        chrm_unref(output->scanout.pending);
+        output->scanout.pending = NULL;
+      }
+
       ret = -1;
-    }
+    } else 
+      output->waiting_for_flip = 1;
 
     if (fence_fd > -1) {
       close(fence_fd);
     }
 
-    output->waiting_for_flip = 1;
   }
 
 out:
@@ -330,23 +366,28 @@ static int swap_buffers(struct chrm_wl_surface *surface, struct chrm_output_mana
     struct chrm_dmabuf *dma = old->dma;
 
     if (dma) {
-      if (dma->release_tl && dma->sampled_pt && surface->output) {
+      if (dma->scanout_counter) {
+        dma->release_deferred = 1;
 
-        if (chrm_drm_sync_object_transfer(
-                surface->output->timeline, dma->sampled_pt,
-                dma->release_tl, dma->release_point) == -1) return -1;
+      } else if (dma->release_tl && dma->sampled_pt && surface->output) {
+        if (chrm_drm_sync_object_transfer(surface->output->timeline,
+                                          dma->sampled_pt, dma->release_tl,
+                                          dma->release_point) == -1)
+          return -1;
 
         dma->sampled_pt = 0;
 
-      } else if (dma->release_tl) {
-        if (chrm_drm_sync_object_signal(dma->release_tl, dma->release_point) == -1) return -1;
-      }
+      } else if (dma->release_tl && chrm_drm_sync_object_signal(dma->release_tl, dma->release_point) == -1) 
+        return -1;
+      
     }
 
-    if (old->obj && surface->output && !old->cb) {
+    if (old->obj && !old->cb && surface->output) {
       chrm_ref(old);
       old->cb = chrm_output_listen(surface->output, &mgr->wl_buffer_released, old);
-    } else if (old->obj) {
+    } else if (old->obj && !old->cb) {
+      // no output and no callback, meaning the surface was probably unmapped,
+      // therefore no pageflip, therefore must release the buffer now
       wl_buffer_release(old->obj->conn, old->obj->id);
     }
 
@@ -452,30 +493,56 @@ int chrm_output_commit(struct chrm_output_manager *mgr, struct chrm_output *outp
   return schedule_pageflip(mgr, output);
 }
 
-void chrm_output_set_mode(struct chrm_output_manager *mgr, struct chrm_output *output, struct chrm_output_mode *mode) {
+int chrm_output_set_mode(struct chrm_output_manager *mgr, struct chrm_output *output, struct chrm_output_mode *mode) {
   while (output->waiting_for_flip)
     handle_drm_event(mgr);
 
-  destroy_swapchain(output);
+  destroy_swapchain(mgr->renderer, output);
 
   output->current_mode = mode;
-  create_swapchain(output, mgr);
+  if (create_swapchain(output, mgr)) {
+    chrm_log(CHRM_LOG_ERROR, "failed to create swapchain for output %s", output->name);
+    return -1;
+  }
 
-  chrm_drm_atomic_commit(mgr->drm_fd, output, mode, DRM_MODE_ATOMIC_ALLOW_MODESET, NULL, -1);
+  chrm_drm_atomic_commit(mgr->drm_fd, output, mode,
+                         DRM_MODE_ATOMIC_ALLOW_MODESET, NULL, -1,
+                         chrm_output_backbuffer(output)->fb_id);
 
-  glViewport(0, 0, mode->width, mode->height);
+  chrm_renderer_set_viewport(mgr->renderer, 0, 0, mode->width, mode->height);
   chrm_output_commit(mgr, output);
+  return 0;
 }
 
-struct chrm_callback *chrm_output_listen(struct chrm_output *output, struct chrm_output_events *listeners, void *userdata) {
-  return chrm_callback_add(&output->cb, listeners, userdata);
+int chrm_output_try_scanout(struct chrm_output_manager *mgr, struct chrm_output *output, struct chrm_dmabuf *buf) {
+  if (buf->fb_id == -1)
+    return -1;
+
+  if (!buf->fb_id && chrm_drm_import_fb_from_dmabuf(mgr->drm_fd, buf) < 0)
+    return -1;
+
+  if (chrm_drm_atomic_commit(mgr->drm_fd, output, output->current_mode,
+                             DRM_MODE_ATOMIC_TEST_ONLY, NULL, -1,
+                             buf->fb_id) < 0)
+    return -1;
+
+  output->scanout.pending = buf;
+  buf->scanout_counter++;
+  chrm_ref(buf);
+  return 0;
+}
+
+struct chrm_callback *chrm_output_listen(struct chrm_output *output,
+                                         struct chrm_output_events *listeners,
+                                         void *userdata) {
+  return chrm_callback_add(output->cb, listeners, userdata);
 }
 
 void chrm_output_manager_free(struct chrm_output_manager *mgr) {
   if (mgr->outputs) {
     struct chrm_output *output;
     chrm_list_for_each(mgr->outputs, output) {
-      destroy_swapchain(output);
+      destroy_swapchain(mgr->renderer, output);
       chrm_list_destroy(output->cb);
       chrm_drm_free_output(mgr->drm_fd, output);
     }
@@ -484,9 +551,6 @@ void chrm_output_manager_free(struct chrm_output_manager *mgr) {
 
   if (mgr->renderer)
     chrm_renderer_free(mgr->renderer);
-
-  if (mgr->gbm_device)
-    gbm_device_destroy(mgr->gbm_device);
 
   free(mgr);
 }
@@ -511,13 +575,7 @@ struct chrm_output_manager *chrm_output_manager_init(struct chrm_session *sessio
   }
 
   mgr->drm_fd = drm_fd;
-  mgr->gbm_device = gbm_create_device(drm_fd);
-  if (!mgr->gbm_device) {
-    chrm_log_errno(CHRM_LOG_ERROR, "failed to create gbm device");
-    goto error;
-  }
-
-  mgr->renderer = chrm_renderer_init(mgr);
+  mgr->renderer = chrm_renderer_init(drm_fd);
   if (!mgr->renderer) {
     chrm_log(CHRM_LOG_ERROR, "failed to initialize renderer");
     goto error;
@@ -531,15 +589,13 @@ struct chrm_output_manager *chrm_output_manager_init(struct chrm_session *sessio
   chrm_list_for_each(mgr->outputs, output) {
     output->cb = chrm_list_new();
 
-    if (mgr->renderer->egl->ext_support.KHR_fence_sync) {
-      output->timeline = chrm_drm_sync_object_create(drm_fd);
-      output->timeline_point = 1;
+    output->timeline = chrm_drm_sync_object_create(drm_fd);
+    output->timeline_point = 1;
 
-      if (!output->timeline) {
-        chrm_log(CHRM_LOG_WARNING, "failed to create timeline sync object for %s", output->name);
-      } else {
-        chrm_log(CHRM_LOG_DEBUG, "created timeline sync object for %s", output->name);
-      }
+    if (!output->timeline) {
+      chrm_log(CHRM_LOG_WARNING, "failed to create timeline sync object for %s", output->name);
+    } else {
+      chrm_log(CHRM_LOG_DEBUG, "created timeline sync object for %s", output->name);
     }
   }
 
@@ -568,9 +624,7 @@ struct chrm_output_manager *chrm_output_manager_init(struct chrm_session *sessio
 
   uint64_t value = 0;
   drmGetCap(mgr->drm_fd, DRM_CAP_SYNCOBJ_TIMELINE, &value);
-  if (value && 
-      mgr->renderer->egl->ext_support.ANDROID_native_fence_sync &&
-      mgr->renderer->egl->ext_support.KHR_wait_sync)
+  if (value && mgr->renderer->support.explicit_sync)
     chrm_wl_interface_support("wp_linux_drm_syncobj_manager_v1", NULL, NULL);
 
   session->cb.enable = session_enable;

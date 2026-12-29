@@ -35,10 +35,10 @@ struct chrm_wl_surface *surface_hit_test(struct chrm_window *window,
   }
 
   if (window && surface->xdg_surface) {
-    double crop_w = surface->xdg_surface->active.geo.width;
-    double crop_h = surface->xdg_surface->active.geo.height;
-    surf_x = (surf_w - crop_w) / 2;
-    surf_y = (surf_h - crop_h) / 2;
+    double geo_x = surface->xdg_surface->active.geo.x;
+    double geo_y = surface->xdg_surface->active.geo.y;
+    surf_x = geo_x;
+    surf_y = geo_y;
   }
   
 
@@ -57,13 +57,16 @@ struct chrm_wl_surface *surface_hit_test(struct chrm_window *window,
   }
 
   if (surface->xdg_surface && surface->xdg_surface->children) {
-    struct chrm_xdg_surface *xs;
+    struct chrm_xdg_popup *popup;
     struct chrm_wl_surface *h;
-    chrm_list_for_each(surface->xdg_surface->children, xs) {
-      h = surface_hit_test(NULL, xs->surface, scale, px, py, 
-          offset_x + xs->popup.x - xs->active.geo.x,
-          offset_y + xs->popup.y - xs->active.geo.y,
-          x, y);
+    chrm_list_for_each(surface->xdg_surface->children, popup) {
+      struct chrm_xdg_surface *xs = popup->xdg_surface;
+      if (!xs || !xs->surface) continue;           // already torn down
+
+      h = surface_hit_test(NULL, xs->surface, scale, px, py,
+                           offset_x + popup->x - xs->active.geo.x,
+                           offset_y + popup->y - xs->active.geo.y,
+                           x, y);
       if (h) hit = h;
     }
   }
@@ -94,17 +97,17 @@ hit:
 
 struct chrm_wl_surface *chrm_window_surface_at(struct chrm_window *window, double x, double y, double *lx, double *ly) {
   struct chrm_wl_surface *surf = surface_hit_test(window,
-      window->toplevel->surface, window->scale, x, y, window->x, window->y, lx, ly);
+      window->toplevel->xdg_surface->surface, window->scale, x, y, window->x, window->y, lx, ly);
 
   if (!surf) {
     *lx = (x - window->x) / window->scale;
     *ly = (y - window->y) / window->scale;
-    return window->toplevel->surface;
+    return window->toplevel->xdg_surface->surface;
   }
   return surf;
 }
 
-struct chrm_window *chrm_window_new(struct chrm_seat *seat, struct chrm_xdg_surface *surface) {
+struct chrm_window *chrm_window_new(struct chrm_seat *seat, struct chrm_xdg_toplevel *toplevel) {
   struct chrm_window *window = calloc(1, sizeof(*window));
   if (!window) {
     chrm_log_errno(CHRM_LOG_ERROR, "failed to allocate window for a new client");
@@ -112,10 +115,10 @@ struct chrm_window *chrm_window_new(struct chrm_seat *seat, struct chrm_xdg_surf
   }
 
   window->seat = seat;
-  window->conn = surface->obj->conn;
-  window->toplevel = surface;
-  window->title = &surface->toplevel.title;
-  window->app_id = &surface->toplevel.app_id;
+  window->conn = toplevel->obj->conn;
+  window->toplevel = toplevel;
+  window->title = &toplevel->title;
+  window->app_id = &toplevel->app_id;
   return window;
 }
 
@@ -163,7 +166,7 @@ void chrm_window_free(struct chrm_window *window) {
 }
 
 void chrm_window_deactivate(struct chrm_window *window) {
-  struct chrm_xdg_surface *xdg_surface = window->toplevel;
+  struct chrm_xdg_toplevel *toplevel = window->toplevel;
 
   uint32_t width = window->width / window->scale;
   uint32_t height = window->height / window->scale;
@@ -178,18 +181,17 @@ void chrm_window_deactivate(struct chrm_window *window) {
   };
 
   int serial = chrm_wl_serial();
-  xdg_surface->configure = serial;
+  toplevel->xdg_surface->configures[CHRM_XDG_SURFACE_CONFIGURE_CONFIGURE] = serial;
 
-  if (xdg_surface->toplevel.obj->version >= XDG_TOPLEVEL_CONFIGURE_BOUNDS_SINCE)
-    xdg_toplevel_configure_bounds(window->conn, xdg_surface->toplevel.obj->id, width, height);
-  xdg_toplevel_configure(window->conn, xdg_surface->toplevel.obj->id, width, height, &arr);
-  xdg_surface_configure(window->conn, xdg_surface->obj->id, serial);
+  xdg_toplevel_configure(window->conn, toplevel->obj->id, width, height, &arr);
+  xdg_surface_configure(window->conn, toplevel->xdg_surface->obj->id, serial);
 
   chrm_wl_connection_flush(window->conn);
 }
 
 void chrm_window_activate(struct chrm_window *window) {
-  struct chrm_xdg_surface *xdg_surface = window->toplevel;
+  chrm_log(CHRM_LOG_INFO, "activating window");
+  struct chrm_xdg_toplevel *toplevel = window->toplevel;
 
   uint32_t width = window->width / window->scale;
   uint32_t height = window->height / window->scale;
@@ -204,50 +206,52 @@ void chrm_window_activate(struct chrm_window *window) {
   };
 
   int serial = chrm_wl_serial();
-  xdg_surface->configure = serial;
+  toplevel->xdg_surface->configures[CHRM_XDG_SURFACE_CONFIGURE_CONFIGURE] = serial;
 
-  xdg_toplevel_configure(window->conn, xdg_surface->toplevel.obj->id, width, height, &arr);
-  xdg_surface_configure(window->conn, xdg_surface->obj->id, serial);
+  xdg_toplevel_configure(window->conn, toplevel->obj->id, width, height, &arr);
+  xdg_surface_configure(window->conn, toplevel->xdg_surface->obj->id, serial);
 
   chrm_wl_connection_flush(window->conn);
 };
 
-void chrm_window_focus(struct chrm_window *window, double mx, double my) {
+void chrm_window_focus(struct chrm_window *window, double mx, double my, int enter_kbd) {
+  chrm_log(CHRM_LOG_INFO, "focusing window");
   double lx, ly;
   struct chrm_wl_surface *hovered = chrm_window_surface_at(window, mx, my, &lx, &ly);
 
   chrm_seat_pointer_focus(window->seat, hovered, mx, my);
-  chrm_seat_keyboard_focus(window->seat, window->toplevel->surface);
+  if (enter_kbd)
+    chrm_seat_keyboard_focus(window->seat, window->toplevel->xdg_surface->surface);
 
   chrm_window_activate(window);
   chrm_wl_connection_flush(window->conn);
 }
 
-void chrm_window_unfocus(struct chrm_window *window) {
-  struct chrm_wl_surface *surface = window->toplevel->surface;
-  if (window->seat->keyboard_focus == surface)
-    chrm_seat_keyboard_focus(window->seat, NULL); // so that layer surfaces dont lose focus
+void chrm_window_unfocus(struct chrm_window *window, int leave_kbd) {
+  chrm_seat_pointer_focus(window->seat, NULL, 0, 0);
+  if (leave_kbd)
+    chrm_seat_keyboard_focus(window->seat, NULL);
 
   chrm_window_deactivate(window);
   chrm_wl_connection_flush(window->conn);
 }
 
 void chrm_window_close(struct chrm_window *window) {
-  struct chrm_xdg_surface *surface = window->toplevel;
-  xdg_toplevel_close(window->conn, surface->toplevel.obj->id);
+  struct chrm_xdg_toplevel *toplevel = window->toplevel;
+  xdg_toplevel_close(window->conn, toplevel->obj->id);
   chrm_wl_connection_flush(window->conn);
 }
 
 void chrm_window_pointer_move(struct chrm_window *window, double x, double y) {
   double lx, ly;
   struct chrm_wl_surface *hovered =
-      surface_hit_test(window, window->toplevel->surface, window->scale, x, y,
+      surface_hit_test(window, window->toplevel->xdg_surface->surface, window->scale, x, y,
                        window->x, window->y, &lx, &ly);
 
   if (!hovered) {
     lx = (x - window->x) / window->scale;
     ly = (y - window->y) / window->scale;
-    hovered = window->toplevel->surface;
+    hovered = window->toplevel->xdg_surface->surface;
   }
 
   chrm_seat_pointer_focus(window->seat, hovered, lx, ly);

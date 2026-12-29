@@ -7,6 +7,16 @@
 
 #define MAX_REGION_RECTS 16
 
+#define CHRM_WL_POINTER_SERIAL_ENTER  0
+#define CHRM_WL_POINTER_SERIAL_LEAVE  1
+#define CHRM_WL_POINTER_SERIAL_MOTION 2
+#define CHRM_WL_POINTER_SERIAL_BUTTON 3
+
+#define CHRM_WL_KEYBOARD_SERIAL_ENTER     0
+#define CHRM_WL_KEYBOARD_SERIAL_LEAVE     1
+#define CHRM_WL_KEYBOARD_SERIAL_KEY       2
+#define CHRM_WL_KEYBOARD_SERIAL_MODIFIERS 3
+
 enum chrm_wl_surface_roles {
 	CHRM_WL_SURFACE_ROLE_XDG_TOPLEVEL = 1,
 	CHRM_WL_SURFACE_ROLE_XDG_POPUP,
@@ -122,7 +132,6 @@ struct chrm_wl_data_offer {
   enum wl_data_device_manager_dnd_action_enum actions;
   enum wl_data_device_manager_dnd_action_enum preferred;
 
-  struct chrm_wl_data_device *data_device;
   struct chrm_wl_data_source *data_source;
 };
 
@@ -149,19 +158,35 @@ struct chrm_wl_data_device {
   } dnd;
 };
 
+struct chrm_wl_seat {
+  CHRM_WL_BASE;
+
+  chrm_wl_uint last_serial;
+
+  struct chrm_wl_pointer *wl_pointer;
+  struct chrm_wl_keyboard *wl_keyboard;
+};
+
 struct chrm_wl_pointer {
   CHRM_WL_BASE;
 
-  chrm_wl_uint serial;
+  chrm_wl_uint serials[3];
 
   struct chrm_wl_surface *image;
-  struct chrm_wl_object *seat;
+  struct chrm_wl_seat *seat;
   
   struct chrm_zwp_confined_pointer_v1   *zwp_confined_pointer_v1;
   struct chrm_zwp_locked_pointer_v1     *zwp_locked_pointer_v1;
   struct chrm_wp_cursor_shape_device_v1 *wp_cursor_shape_device_v1;
 
   struct chrm_wl_object *zwp_relative_pointer_v1;
+};
+
+struct chrm_wl_keyboard {
+  CHRM_WL_BASE;
+
+  chrm_wl_uint serials[4];
+  struct chrm_wl_seat *seat;
 };
 
 #endif

@@ -17,8 +17,6 @@
 #include "wayland/display.h"
 #include "wayland/util.h"
 
-#include "output/drm/util.h"
-
 #include "util/log.h"
 #include "util/mem.h"
 #include "util/helpers.h"
@@ -37,7 +35,7 @@ static int damage_surface(struct chrm_wl_surface *surface, chrm_wl_args args) {
   return 0;
 }
 
-static void defer_pool(void *data) {
+static void defer_pool(void *data, void *userdata) {
   struct chrm_wl_shm_pool *pool = data;
   munmap(pool->ptr, pool->size);
   close(pool->fd);
@@ -48,9 +46,9 @@ static int surface_check_mapped(struct chrm_wl_surface *s) {
   switch (s->role) {
     case CHRM_WL_SURFACE_ROLE_XDG_TOPLEVEL:
     case CHRM_WL_SURFACE_ROLE_XDG_POPUP:
-      return s->xdg_surface && s->xdg_surface->ack_configure;
+      return s->xdg_surface && s->xdg_surface->configures[CHRM_XDG_SURFACE_CONFIGURE_ACK_CONFIGURE];
     case CHRM_WL_SURFACE_ROLE_LAYER_SURFACE:
-      return s->zwlr_layer_surface && s->zwlr_layer_surface->ack_configure;
+      return s->zwlr_layer_surface && s->zwlr_layer_surface->configures[CHRM_ZWLR_LAYER_SURFACE_CONFIGURE_ACK_CONFIGURE];
     case CHRM_WL_SURFACE_ROLE_SUBSURFACE:
       return s->wl_subsurface && s->wl_subsurface->parent->mapped;
     default:
@@ -73,6 +71,9 @@ static void surface_update_size(struct chrm_wl_surface *s) {
   struct chrm_wp_viewport *vp = s->wp_viewport;
   if (!s->active.buffer) return;
 
+  struct chrm_dmabuf *dma = s->active.buffer->dma;
+  struct chrm_rawbuf *shm = s->active.buffer->shm;
+
   if (vp && vp->active.dst.width > 0) {
     s->width = vp->active.dst.width;
     s->height = vp->active.dst.height;
@@ -85,15 +86,15 @@ static void surface_update_size(struct chrm_wl_surface *s) {
     return;
   }
   
-  s->width = s->active.buffer->dma ? s->active.buffer->dma->width : s->active.buffer->shm->width;
-  s->height = s->active.buffer->dma ? s->active.buffer->dma->height : s->active.buffer->shm->height;
+  s->width = dma ? dma->params.width : shm->params.width;
+  s->height = dma ? dma->params.height : shm->params.height;
 
   s->width /= s->active.scale;
   s->height /= s->active.scale;
 }
 
 
-void defer_wl_buffer(void *data) {
+void defer_wl_buffer(void *data, void *userdata) {
   struct chrm_wl_buffer *buf = data;
   if (buf->dma)  chrm_unref(buf->dma);
   if (buf->shm)  chrm_unref(buf->shm);
@@ -142,9 +143,9 @@ int chrm_wl_surface_state_apply(struct chrm_wl_surface *surface) {
     }
 
     chrm_list *l = a->feedbacks;
-    a->frames = p->frames;
+    a->feedbacks = p->feedbacks;
     chrm_list_clear(l);
-    p->frames = l;
+    p->feedbacks = l;
   }
 
   if (p->commited & CHRM_WL_SURFACE_STATE_FRAME) {
@@ -247,7 +248,7 @@ int wl_shm_create_pool(struct chrm_wl_connection *conn, chrm_wl_args args) {
 
   struct chrm_wl_shm_pool *pool = chrm_malloc(sizeof(*pool));
   if (!pool) chrm_wl_error_set_and_return(wl_shm_id, WL_DISPLAY_ERROR_IMPLEMENTATION, "calloc failed");
-  chrm_defer(pool, defer_pool);
+  chrm_defer(pool, defer_pool, NULL);
 
   pool->fd = pool_fd;
 
@@ -282,52 +283,37 @@ int wl_shm_create_pool(struct chrm_wl_connection *conn, chrm_wl_args args) {
 }
 
 int wl_shm_pool_create_buffer(struct chrm_wl_connection *conn, chrm_wl_args args) {
-  chrm_wl_object_id wl_shm_pool_id = args[0].o;
-  struct chrm_wl_shm_pool *pool = chrm_wl_object_get(conn, wl_shm_pool_id)->data;
+  struct chrm_wl_object *self = chrm_wl_self(conn, args);
+  struct chrm_wl_shm_pool *pool = self->data;
 
   chrm_wl_new_id wl_buffer_id = args[1].n;
   CHRM_WL_CHECK_IF_NOT_REGISTERED(wl_buffer_id);
 
   chrm_wl_int offset = args[2].i;
-  chrm_wl_int width =  args[3].i;
   chrm_wl_int height = args[4].i;
   chrm_wl_int stride = args[5].i;
-  enum wl_shm_format_enum format = args[6].e;
 
   if (stride % 4 != 0)
-    chrm_wl_error_set_and_return(wl_shm_pool_id, WL_SHM_ERROR_INVALID_STRIDE, "invalid offset");
+    chrm_wl_error_set_and_return(self->id, WL_SHM_ERROR_INVALID_STRIDE, "invalid offset");
   
 
   if ((chrm_wl_int)pool->size - offset < height * stride)
-    chrm_wl_error_set_and_return(wl_shm_pool_id, WL_SHM_ERROR_INVALID_STRIDE, "invalid offset");
+    chrm_wl_error_set_and_return(self->id, WL_SHM_ERROR_INVALID_STRIDE, "invalid offset");
 
 
   uint32_t region_size = (uint32_t)stride * height;
   if ((region_size > pool->size) || (offset > (chrm_wl_int)(pool->size - region_size))) {
-    chrm_wl_error_set_and_return(wl_shm_pool_id, WL_DISPLAY_ERROR_INVALID_OBJECT, "requested region is too large");
+    chrm_wl_error_set_and_return(self->id, WL_DISPLAY_ERROR_INVALID_OBJECT, "requested region is too large");
     return -1;
   }
 
   struct chrm_wl_buffer *buffer = chrm_malloc(sizeof(*buffer));
-  chrm_defer(buffer, defer_wl_buffer); 
-
-  struct chrm_rawbuf *buf = chrm_malloc(sizeof(*buf));
-
   buffer->pool = pool;
   chrm_ref(pool);
 
-  buf->width = width;
-  buf->height = height;
-  buf->stride = stride;
-  buf->format = wl_shm_fmt_to_drm_fmt(format);
-  buf->offset = offset;
-  buf->base_ptr = pool->ptr;
+  chrm_defer(buffer, defer_wl_buffer, NULL); 
 
-  buffer->shm = buf;
-
-  const struct chrm_wl_interface *iface = chrm_wl_interface_get("wl_buffer");
-  buffer->obj = chrm_wl_object_add(conn, wl_buffer_id, iface->version, iface, buffer);
-
+  buffer->obj = chrm_wl_object_add(conn, wl_buffer_id, self->version, chrm_wl_interface_get("wl_buffer"), buffer);
   return 0;
 }
 
@@ -434,7 +420,7 @@ int wl_region_subtract(struct chrm_wl_connection *conn, chrm_wl_args args) {
   struct chrm_wl_region_rect *r;
   chrm_list_for_each(region->rects, r) {
     if (x == r->x && y == r->y && w == r->width && h == r->height) {
-      chrm_list_remove(&region->rects, r);
+      chrm_list_remove(region->rects, r);
     }
   }
 
@@ -497,8 +483,9 @@ int wl_surface_destroy(struct chrm_wl_connection *conn, chrm_wl_args args) {
       wp_presentation_feedback_discarded(conn, o->id);
       chrm_wl_object_del(conn, o->id);
     }
-    chrm_list_destroy(surface->pending.feedbacks);
+
     chrm_list_destroy(surface->active.feedbacks);
+    chrm_list_destroy(surface->pending.feedbacks);
   }
 
   if (surface->active.buffer) {
@@ -514,24 +501,15 @@ int wl_surface_destroy(struct chrm_wl_connection *conn, chrm_wl_args args) {
   }
 
   if (surface->zwlr_layer_surface) {
-    surface->zwlr_layer_surface->surface = NULL;
-    chrm_unref(surface->zwlr_layer_surface);
-    surface->zwlr_layer_surface = NULL;
-    chrm_unref(surface);
+    chrm_wl_unref_mutual(surface->zwlr_layer_surface->surface, surface->zwlr_layer_surface);
   }
 
   if (surface->xdg_surface) {
-      surface->xdg_surface->surface = NULL;
-      chrm_unref(surface->xdg_surface);
-      surface->xdg_surface = NULL;
-      chrm_unref(surface);
+    chrm_wl_unref_mutual(surface->xdg_surface->surface, surface->xdg_surface);
   }
 
   if (surface->wl_subsurface) {
-      surface->wl_subsurface->surface = NULL;
-      chrm_unref(surface->wl_subsurface);
-      surface->wl_subsurface = NULL;
-      chrm_unref(surface);
+    chrm_wl_unref_mutual(surface->wl_subsurface->surface, surface->wl_subsurface);
   }
 
   if (surface->children) {
@@ -547,24 +525,15 @@ int wl_surface_destroy(struct chrm_wl_connection *conn, chrm_wl_args args) {
   }
 
   if (surface->wp_viewport) {
-    surface->wp_viewport->surface = NULL;
-    chrm_unref(surface->wp_viewport);
-    surface->wp_viewport = NULL;
-    chrm_unref(surface);
+    chrm_wl_unref_mutual(surface->wp_viewport->surface, surface->wp_viewport);
   }
 
   if (surface->zwp_confined_pointer_v1) {
-    surface->zwp_confined_pointer_v1->wl_surface = NULL;
-    chrm_unref(surface->zwp_confined_pointer_v1);
-    surface->zwp_confined_pointer_v1 = NULL;
-    chrm_unref(surface);
+    chrm_wl_unref_mutual(surface->zwp_confined_pointer_v1->wl_surface, surface->zwp_confined_pointer_v1);
   }
 
   if (surface->zwp_locked_pointer_v1) {
-    surface->zwp_locked_pointer_v1->wl_surface = NULL;
-    chrm_unref(surface->zwp_locked_pointer_v1);
-    surface->zwp_locked_pointer_v1 = NULL;
-    chrm_unref(surface);
+    chrm_wl_unref_mutual(surface->zwp_locked_pointer_v1->wl_surface, surface->zwp_locked_pointer_v1);
   }
 
   chrm_list_destroy(surface->active.frames);
@@ -781,12 +750,7 @@ int wl_subcompositor_get_subsurface(struct chrm_wl_connection *conn, chrm_wl_arg
   subsurface->parent = surface_parent;
   chrm_ref(surface_parent);
 
-  surface->wl_subsurface = subsurface;
-  chrm_ref(subsurface);
-
-  subsurface->surface = surface;
-  chrm_ref(surface);
-
+  chrm_wl_add_mutual(surface->wl_subsurface, subsurface, subsurface->surface, surface);
   subsurface->surface->role = CHRM_WL_SURFACE_ROLE_SUBSURFACE;
 
   if (surface->children && chrm_list_idx(surface->children, surface_parent) != -1)
@@ -850,7 +814,7 @@ int wl_subsurface_destroy(struct chrm_wl_connection *conn, chrm_wl_args args) {
   struct chrm_wl_surface    *surface_parent = subsurface->parent;
 
   if (surface_parent) {
-    chrm_list_remove(&surface_parent->children, subsurface);
+    chrm_list_remove(surface_parent->children, subsurface);
     chrm_unref(subsurface);
     chrm_unref(surface_parent);
   }
@@ -874,11 +838,11 @@ int wl_subsurface_place_above(struct chrm_wl_connection *conn, chrm_wl_args args
   struct chrm_wl_surface    *sibling = wl_surface_sibling->data;
   struct chrm_wl_surface    *parent = surface->parent;
 
-  chrm_list_remove(&parent->children, surface);
+  chrm_list_remove(parent->children, surface);
   int sibling_idx = chrm_list_idx(parent->children, sibling);
   assert(sibling_idx != -1);
 
-  chrm_list_insert(&parent->children, sibling_idx, surface, 0);
+  chrm_list_insert(parent->children, sibling_idx, surface, 0);
   return 0;
 };
 
@@ -890,27 +854,36 @@ int wl_subsurface_place_below(struct chrm_wl_connection *conn, chrm_wl_args args
   struct chrm_wl_surface    *sibling = wl_surface_sibling->data;
   struct chrm_wl_surface    *parent = surface->parent;
 
-  chrm_list_remove(&parent->children, surface);
+  chrm_list_remove(parent->children, surface);
   int sibling_idx = chrm_list_idx(parent->children, sibling);
   assert(sibling_idx != -1);
 
-  chrm_list_insert(&parent->children, sibling_idx+1, surface, 0);
+  chrm_list_insert(parent->children, sibling_idx+1, surface, 0);
   return 0;
 };
 
-int wl_seat_release(struct chrm_wl_connection *conn, chrm_wl_args args) { CHRM_WL_DESTRUCTOR(conn, args); }
+int wl_seat_release(struct chrm_wl_connection *conn, chrm_wl_args args) { 
+  struct chrm_wl_object *self = chrm_wl_self(conn, args);
+  struct chrm_wl_seat *seat = self->data;
+
+  if (seat->wl_keyboard)  chrm_wl_unref_mutual(seat->wl_keyboard->seat, seat->wl_keyboard);
+  if (seat->wl_pointer)   chrm_wl_unref_mutual(seat->wl_pointer->seat, seat->wl_pointer);
+  CHRM_WL_DESTRUCTOR(conn, args); 
+}
 
 int wl_seat_get_pointer(struct chrm_wl_connection *conn, union chrm_wl_arg *args) {
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
+  struct chrm_wl_seat *seat = self->data;
 
   chrm_wl_new_id wl_pointer_id = args[1].n;
   CHRM_WL_CHECK_IF_NOT_REGISTERED(wl_pointer_id);
 
-
   struct chrm_wl_pointer *pointer = chrm_malloc(sizeof(*pointer));
-  pointer->seat = self;
   pointer->image = NULL;
+
   pointer->obj = chrm_wl_object_add(conn, wl_pointer_id, self->version, chrm_wl_interface_get("wl_pointer"), pointer);
+  chrm_wl_add_mutual(pointer->seat, seat, pointer->seat->wl_pointer, pointer);
+
   return 0;
 }
 
@@ -949,25 +922,18 @@ int wl_pointer_release(struct chrm_wl_connection *conn, chrm_wl_args args) {
   if (ptr->image) chrm_unref(ptr->image);
 
   if (ptr->zwp_confined_pointer_v1) {
-    ptr->zwp_confined_pointer_v1->wl_pointer = NULL;
-    chrm_unref(ptr->zwp_confined_pointer_v1);
-    ptr->zwp_confined_pointer_v1 = NULL;
-    chrm_unref(ptr);
+    chrm_wl_unref_mutual(ptr->zwp_confined_pointer_v1->wl_pointer, ptr->zwp_confined_pointer_v1);
   }
 
   if (ptr->zwp_locked_pointer_v1) {
-    ptr->zwp_locked_pointer_v1->wl_pointer = NULL;
-    chrm_unref(ptr->zwp_locked_pointer_v1);
-    ptr->zwp_locked_pointer_v1 = NULL;
-    chrm_unref(ptr);
+    chrm_wl_unref_mutual(ptr->zwp_locked_pointer_v1->wl_pointer, ptr->zwp_locked_pointer_v1);
   }
   
   if (ptr->wp_cursor_shape_device_v1) {
-    ptr->wp_cursor_shape_device_v1->wl_pointer = NULL;
-    chrm_unref(ptr->wp_cursor_shape_device_v1);
-    ptr->wp_cursor_shape_device_v1 = NULL;
-    chrm_unref(ptr);
+    chrm_wl_unref_mutual(ptr->wp_cursor_shape_device_v1->wl_pointer, ptr->wp_cursor_shape_device_v1);
   }
+
+  if (ptr->seat) chrm_wl_unref_mutual(ptr->seat->wl_pointer, ptr->seat);
 
   chrm_wl_object_del(conn, self->id);
   return 0;
@@ -975,17 +941,29 @@ int wl_pointer_release(struct chrm_wl_connection *conn, chrm_wl_args args) {
 
 int wl_seat_get_keyboard(struct chrm_wl_connection *conn, union chrm_wl_arg *args) {
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
+  struct chrm_wl_seat *seat = self->data;
 
   chrm_wl_new_id wl_keyboard_id = args[1].n;
   CHRM_WL_CHECK_IF_NOT_REGISTERED(wl_keyboard_id);
 
-  chrm_wl_object_add(conn, wl_keyboard_id, self->version, chrm_wl_interface_get("wl_keyboard"), NULL);
+  struct chrm_wl_keyboard *kbd = chrm_malloc(sizeof(*kbd));
+  if (!kbd)
+    chrm_wl_error_set_and_return(self->id, WL_DISPLAY_ERROR_NO_MEMORY, "failed to allocate chrm_wl_keyboard");
+
+  kbd->obj = chrm_wl_object_add(conn, wl_keyboard_id, self->version, chrm_wl_interface_get("wl_keyboard"), kbd);
+  chrm_wl_add_mutual(kbd->seat, seat, kbd->seat->wl_keyboard, kbd);
 
   return 0;
 
 }
 
-int wl_keyboard_release(struct chrm_wl_connection *conn, chrm_wl_args args) { CHRM_WL_DESTRUCTOR(conn, args); }
+int wl_keyboard_release(struct chrm_wl_connection *conn, chrm_wl_args args) { 
+  struct chrm_wl_object *self = chrm_wl_self(conn, args);
+  struct chrm_wl_keyboard *kbd = self->data;
+
+  if (kbd->seat) chrm_wl_unref_mutual(kbd->seat->wl_keyboard, kbd->seat);
+  CHRM_WL_DESTRUCTOR(conn, args); 
+}
 
 int wl_data_device_manager_get_data_device(struct chrm_wl_connection *conn, chrm_wl_args args) {
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
@@ -1151,15 +1129,13 @@ int wl_data_offer_destroy(struct chrm_wl_connection *conn, chrm_wl_args args) {
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
   struct chrm_wl_data_offer *data_offer = self->data;
 
-  if (data_offer->mimetype)
-    free(data_offer->mimetype);
+  if (data_offer->mimetype) free(data_offer->mimetype);
 
   CHRM_WL_DESTRUCTOR(conn, args); 
 }
 
 int wl_data_offer_set_actions(struct chrm_wl_connection *conn, chrm_wl_args args) {
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
-  struct chrm_wl_data_offer *data_offer = self->data;
   
   chrm_wl_enum dnd_actions = args[1].e;
   chrm_wl_enum preferred_action = args[2].e;
@@ -1167,18 +1143,8 @@ int wl_data_offer_set_actions(struct chrm_wl_connection *conn, chrm_wl_args args
   if (dnd_actions > 0b111)
     chrm_wl_error_set_and_return(self->id, WL_DATA_OFFER_ERROR_INVALID_ACTION, "invalid dnd_actions");
 
-
   if (preferred_action & (preferred_action - 1))
     chrm_wl_error_set_and_return(self->id, WL_DATA_OFFER_ERROR_INVALID_ACTION_MASK, "invalid preferred_action");
-
-  assert(data_offer->data_device);
-  if (!data_offer->data_device->dnd.origin)
-    chrm_wl_error_set_and_return(
-        self->id, WL_DATA_OFFER_ERROR_INVALID_ACTION,
-        "this data offer isn't associated with drag-and-drop");
-
-  data_offer->actions = dnd_actions;
-  data_offer->preferred = preferred_action;
 
   return 0;
 }

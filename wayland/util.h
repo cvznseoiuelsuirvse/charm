@@ -6,6 +6,22 @@
 
 #include "wayland/impl/wayland.h"
 
+#define chrm_wl_unref_mutual(ptr1, ptr2)                                       \
+  do {                                                                         \
+    chrm_unref(ptr1);                                                          \
+    ptr1 = NULL;                                                               \
+    chrm_unref(ptr2);                                                          \
+    ptr2 = NULL;                                                               \
+  } while (0);
+
+#define chrm_wl_add_mutual(ptr1, obj1, ptr2, obj2)                             \
+  do {                                                                         \
+    ptr1 = obj1;                                                               \
+    chrm_ref(obj1);                                                            \
+    ptr2 = obj2;                                                               \
+    chrm_ref(obj2);                                                            \
+  } while (0)
+
 int32_t read_i32(uint8_t *buffer, size_t *offset);
 uint32_t read_u32(uint8_t *buffer, size_t *offset);
 uint16_t read_u16(uint8_t *buffer, size_t *offset);

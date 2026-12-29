@@ -20,19 +20,19 @@ struct chrm_window {
   uint32_t states;
 
   struct chrm_wl_connection *conn;
-  struct chrm_xdg_surface *toplevel;
+  struct chrm_xdg_toplevel *toplevel;
 
   struct chrm_seat *seat;
 };
 
 struct chrm_scene;
-struct chrm_window *chrm_window_new(struct chrm_seat *seat, struct chrm_xdg_surface *surface);
+struct chrm_window *chrm_window_new(struct chrm_seat *seat, struct chrm_xdg_toplevel *toplevel);
 void chrm_window_free(struct chrm_window *window);
 
 void chrm_window_activate(struct chrm_window *window);
 void chrm_window_deactivate(struct chrm_window *window);
-void chrm_window_focus(struct chrm_window *window, double mx, double my);
-void chrm_window_unfocus(struct chrm_window *window);
+void chrm_window_focus(struct chrm_window *window, double mx, double my, int enter_kbd);
+void chrm_window_unfocus(struct chrm_window *window, int leave_kbd);
 void chrm_window_close(struct chrm_window *window);
 void chrm_window_pointer_move(struct chrm_window *window, double x, double y);
 

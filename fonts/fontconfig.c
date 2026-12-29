@@ -101,23 +101,26 @@ static void xml_handler_content(const char *content, size_t len, void *userdata)
   char path[256] = {0};
   int path_len;
 
+  const char *home;
+  GET_HOME(home);
+
   if (state->is_xdg & (1 << state->in_include)) {
     const char *xdg_cfg_home = getenv("XDG_CONFIG_HOME");
     if (!xdg_cfg_home) {
-      path_len = snprintf(path, sizeof(path), "%s/.config/%.*s", getenv("HOME"), (int)len, content);
+      path_len = snprintf(path, sizeof(path), "%s/.config/%.*s", home, (int)len, content);
     } else {
       path_len = snprintf(path, sizeof(path), "%s/%.*s", xdg_cfg_home, (int)len, content);
     }
   } else if (state->is_xdg & 1) {
     const char *xdg_data_home = getenv("XDG_DATA_HOME");
     if (!xdg_data_home) {
-      path_len = snprintf(path, sizeof(path), "%s/.local/share/%.*s", getenv("HOME"), (int)len, content);
+      path_len = snprintf(path, sizeof(path), "%s/.local/share/%.*s", home, (int)len, content);
     } else {
       path_len = snprintf(path, sizeof(path), "%s/%.*s", xdg_data_home, (int)len, content);
     }
 
   } else if (*content == '~') {
-    path_len = snprintf(path, sizeof(path), "%s/%.*s", getenv("HOME"), (int)len - 2, content + 2);
+    path_len = snprintf(path, sizeof(path), "%s/%.*s", home, (int)len - 2, content + 2);
     
   } else if (state->in_include) {
     if (*content == '/') goto default_;

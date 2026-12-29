@@ -1,1 +1,2 @@
 option('test', type: 'boolean', value: false)
+option('include_lilac', type: 'boolean', value: false)

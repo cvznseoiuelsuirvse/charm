@@ -47,6 +47,8 @@ static int _libseat_open(void **backend, struct chrm_session_seat_listener *list
   struct libseat *seat = libseat_open_seat(ls_listener, ls_backend);
   if (!seat) {
     chrm_log_errno(CHRM_LOG_ERROR, "libseat_open_seat failed");
+    free(ls_backend);
+    free(ls_listener);
     return -1;
   }
 

@@ -127,7 +127,7 @@ void chrm_wl_interface_add_listener(const char *name, void *l, void *userdata) {
 
   if (!iface->cb)
     iface->cb = chrm_list_new();
-  chrm_callback_add(&iface->cb, l, userdata);
+  chrm_callback_add(iface->cb, l, userdata);
 }
 
 CHRM_EVENT_CALLBACK client_epoll_callback(struct chrm_event_loop *loop, int fd, void *data) {
@@ -146,17 +146,18 @@ CHRM_EVENT_CALLBACK client_epoll_callback(struct chrm_event_loop *loop, int fd, 
 
 out:
   switch (ret) {
-    case DISPATCH_PROTO_ERR:
     case DISPATCH_FATAL_ERR:
       chrm_callback_notify_all(display->cb, chrm_wl_display_events, connection_gone, conn);
-      chrm_list_remove(&display->connections, conn);
+      chrm_list_remove(display->connections, conn);
       chrm_wl_connection_free(conn);
       chrm_event_loop_del(loop, res);
       return CHRM_EVENT_ERROR_FATAL;
 
+    case DISPATCH_PROTO_ERR:
+      chrm_wl_error_send(conn);
     case DISPATCH_CLIENT_ERR:
       chrm_callback_notify_all(display->cb, chrm_wl_display_events, connection_gone, conn);
-      chrm_list_remove(&display->connections, conn);
+      chrm_list_remove(display->connections, conn);
       chrm_wl_connection_free(conn);
       return CHRM_EVENT_ERROR_FD_GONE;
 
@@ -192,7 +193,7 @@ CHRM_EVENT_CALLBACK server_epoll_callback(struct chrm_event_loop *loop, int fd, 
 }
 
 void chrm_wl_display_listen(struct chrm_wl_display *display, struct chrm_wl_display_events *listeners, void *userdata) {
-  chrm_callback_add(&display->cb, listeners, userdata);
+  chrm_callback_add(display->cb, listeners, userdata);
 }
 
 struct chrm_wl_display *chrm_wl_display_init(struct chrm_event_loop *loop) {
@@ -212,11 +213,11 @@ struct chrm_wl_display *chrm_wl_display_init(struct chrm_event_loop *loop) {
   chrm_event_loop_add(loop, fd, server_epoll_callback, display, NULL);
 
   display->connections = chrm_list_new();
+  display->cb = chrm_list_new();
 
   chrm_wl_interface_support("wl_compositor", NULL, NULL);
   chrm_wl_interface_support("wl_subcompositor", NULL, NULL);
   chrm_wl_interface_support("xdg_wm_base", NULL, NULL);
-
   return display;
 
 }
@@ -236,6 +237,8 @@ void chrm_wl_display_free(struct chrm_wl_display *display) {
     const struct chrm_wl_interface *interface = interfaces[i];
     if (interface->cb) chrm_list_destroy(interface->cb);
   }
+  
+  chrm_list_destroy(display->cb);
     
   unsetenv("WAYLAND_DISPLAY");
   free(display);

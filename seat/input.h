@@ -6,6 +6,8 @@
 
 #include "util/event_loop.h"
 
+typedef void (*chrm_input_combo_handler)(void *cb, int done, void *userdata);
+
 enum chrm_input_keyboard_mods {
 	CHRM_KEYBOARD_MOD_SHIFT = 1 << 0,
 	CHRM_KEYBOARD_MOD_CTRL =  1 << 2,
@@ -46,7 +48,7 @@ struct chrm_input_keyboard_event {
 };
 
 struct chrm_input_events {
-	void (*mouse_movement)(struct chrm_input_mouse_event *event, void *userdata);
+	void (*mouse_motion)(struct chrm_input_mouse_event *event, void *userdata);
 	void (*mouse_scroll)  (struct chrm_input_mouse_event *event, void *userdata);
 	void (*mouse_button)  (struct chrm_input_mouse_event *event, void *userdata);
 	void (*keyboard_key)  (struct chrm_input_keyboard_event *event, void *userdata);
@@ -82,8 +84,7 @@ struct chrm_input {
     uint32_t mod_mask;
     uint32_t button;
 
-    void    (*drag_handler)(int, void *);
-    void     *drag_handler_userdata;
+    void *current_listener;
   } state;
 };
 
@@ -109,9 +110,6 @@ int chrm_input_get_xkb_keymap_fd(struct chrm_input *input, int *fd);
 void chrm_input_add_event_listener(struct chrm_input *input, struct chrm_input_events *subs, void *userdata);
 void chrm_input_add_combo(struct chrm_input *input, uint32_t mod_mask,
                        xkb_keysym_t keysym, uint32_t btn,
-                       void (*handler)(void *userdata), void *userdata);
-void chrm_input_add_drag_combo(struct chrm_input *input, uint32_t mod_mask,
-                            xkb_keysym_t keysym, uint32_t btn,
-                            void (*handler)(int done, void *userdata),
-                            void *userdata);
+                       chrm_input_combo_handler handler, void *userdata);
+void chrm_input_del_combo(struct chrm_input *input, void *cl);
 #endif

@@ -2,14 +2,16 @@
 #include <fcntl.h>
 #include <assert.h>
 #include <sys/stat.h>
+#include <inttypes.h>
 
 #include "output/drm/drm.h"
 #include "output/drm/syncobj.h"
 #include "output/drm/util.h"
 
+#include "render/types.h"
 #include "output/output.h"
 
-#include "render/framebuffer.h"
+// #include "render/framebuffer.h"
 
 #include "util/log.h"
 #include "util/helpers.h"
@@ -330,16 +332,22 @@ out:
 
 int chrm_drm_atomic_commit(int drm_fd, struct chrm_output *output,
                         struct chrm_output_mode *mode, int flags, void *userdata,
-                        int in_fence_fd) {
-  int ret = -1;
+                        int in_fence_fd, int fb_id) {
+  int ret = 0;
 
   drmModeAtomicReqPtr req = drmModeAtomicAlloc();
+  if (!req) {
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to prepare atomic request");
+    ret = -1;
+    goto out;
+  }
+
   struct chrm_output_drm_object *plane = &output->plane;
 
   if (set_object_property_value(req, &output->connector, "CRTC_ID", output->crtc.id) < 0)         goto set_prop_error;
 	if (set_object_property_value(req, &output->crtc, "MODE_ID", mode->drm.blob_id) < 0)            goto set_prop_error;
 	if (set_object_property_value(req, &output->crtc, "ACTIVE", 1) < 0)                             goto set_prop_error;
-	if (set_object_property_value(req, plane, "FB_ID", chrm_output_backbuffer(output)->drm_fb_id) < 0) goto set_prop_error;
+	if (set_object_property_value(req, plane, "FB_ID", fb_id) < 0)                                  goto set_prop_error;
 	if (set_object_property_value(req, plane, "CRTC_ID", output->crtc.id) < 0)                      goto set_prop_error;
 	if (set_object_property_value(req, plane, "SRC_X", 0) < 0)                                      goto set_prop_error;
 	if (set_object_property_value(req, plane, "SRC_Y", 0) < 0)                                      goto set_prop_error;
@@ -351,17 +359,9 @@ int chrm_drm_atomic_commit(int drm_fd, struct chrm_output *output,
 	if (set_object_property_value(req, plane, "CRTC_H", mode->height) < 0)                          goto set_prop_error;
   if (in_fence_fd > -1 && set_object_property_value(req, plane, "IN_FENCE_FD", in_fence_fd) < 0)  goto set_prop_error;
 
-  ret = 0;
-
-  if (!req) {
-    chrm_log_errno(CHRM_LOG_ERROR, "failed to prepare atomic request");
-    ret = -1;
-    goto out;
-  }
-
   ret = drmModeAtomicCommit(drm_fd, req, flags, userdata);
-  if (ret) {
-    chrm_log_errno(CHRM_LOG_ERROR, "drmModeAtomicCommit failed");
+  if (ret && !(flags & DRM_MODE_ATOMIC_TEST_ONLY) ) {
+    chrm_log_errno(CHRM_LOG_ERROR, "drmModeAtomicCommit(flags=%d) failed", flags);
     ret = -1;
     goto out;
   }
@@ -374,4 +374,47 @@ set_prop_error:
   chrm_log_errno(CHRM_LOG_ERROR, "failed to set property");
   drmModeAtomicFree(req);
   return -1;
+}
+
+int chrm_drm_import_fb_from_dmabuf(int drm_fd, struct chrm_dmabuf *buf) {
+  uint32_t handles[MAX_PLANES] = {0};
+  uint32_t pitches[MAX_PLANES] = {0};
+  uint32_t offsets[MAX_PLANES] = {0};
+  uint64_t modifier[MAX_PLANES] = {0};
+
+  struct chrm_dmabuf_params *params = &buf->params;
+
+  for (size_t i = 0; i < params->n_planes; i++) {
+    struct chrm_dmabuf_plane *plane = &params->planes[i];
+    if (drmPrimeFDToHandle(drm_fd, plane->fd, &handles[i])) {
+      chrm_log_errno(CHRM_LOG_ERROR, "failed to convert plane[%d] fd to handle", i);
+      return 1;
+    }
+    pitches[i] = plane->stride;
+    offsets[i] = plane->offset;
+    modifier[i] = params->modifier;
+  }
+
+  int ret;
+  if (params->modifier == DRM_FORMAT_MOD_INVALID || params->modifier == DRM_FORMAT_MOD_NONE) {
+    ret = drmModeAddFB2(drm_fd, params->width, params->height, params->drm_format,
+                        handles, pitches, offsets, (uint32_t *)&buf->fb_id, 0);
+  } else {
+    ret = drmModeAddFB2WithModifiers(drm_fd, params->width, params->height, params->drm_format, handles,
+                                   pitches, offsets, modifier, (uint32_t *)&buf->fb_id,
+                                   DRM_MODE_FB_MODIFIERS);
+  }
+
+  if (ret < 0) {
+    chrm_log_errno(CHRM_LOG_ERROR, 
+        "drmModeAddFB2%s(format=0x%"PRIX32", modifier=0x%"PRIX64") failed",
+        params->modifier == DRM_FORMAT_MOD_INVALID ? "" : "withModifiers", params->drm_format, modifier[0]);
+
+    buf->fb_id = -1;
+  }
+  
+  for (size_t i = 0; i < params->n_planes; i++)
+    drmCloseBufferHandle(drm_fd, handles[i]);
+
+  return ret;
 }
