@@ -42,7 +42,7 @@ static int create_socket(struct chrm_wl_display *display) {
   struct sockaddr_un addr;
   addr.sun_family = AF_UNIX;
 
-  for(size_t i = 0; i < 1000; i++) {
+  for(size_t i = 1; i < 1000; i++) {
     snprintf(addr.sun_path, sizeof(addr.sun_path), "%s/wayland-%ld", xdg_runtime_dir, i);
     if (access(addr.sun_path, F_OK) == -1) {
       char env_value[16];

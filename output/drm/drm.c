@@ -81,7 +81,11 @@ static int set_object_property_value(drmModeAtomicReq *req,
     }
   }
 
-  return drmModeAtomicAddProperty(req, obj->id, prop_id, value);
+  int ret = drmModeAtomicAddProperty(req, obj->id, prop_id, value);
+  if (ret < 0)
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to set '%s' property", name);
+
+  return ret;
 }
 
 static chrm_list *get_modes(int fd, drmModeConnectorPtr connector) {
@@ -180,7 +184,7 @@ get_props:
   return ret;
 }
 
-static int get_plane(int fd, uint32_t crtc, struct chrm_output_drm_object *obj) {
+static int get_plane(int fd, uint32_t crtc, struct chrm_output_drm_object *obj, int64_t type) {
   int ret = -1;
   drmModePlaneResPtr plane_res = drmModeGetPlaneResources(fd);
 
@@ -188,7 +192,7 @@ static int get_plane(int fd, uint32_t crtc, struct chrm_output_drm_object *obj) 
     drmModePlanePtr plane = drmModeGetPlane(fd, plane_res->planes[i]);
     if (plane->possible_crtcs & (1 << crtc)) {
       drmModeObjectPropertiesPtr props = drmModeObjectGetProperties(fd, plane->plane_id, DRM_MODE_OBJECT_PLANE);
-      if (get_property_value(fd, props, "type") == DRM_PLANE_TYPE_PRIMARY) {
+      if (get_property_value(fd, props, "type") == type) {
         obj->id = plane->plane_id;
         drmModeFreeObjectProperties(props);
         drmModeFreePlane(plane);
@@ -231,9 +235,13 @@ static int get_output_drm_objects(int drm_fd, struct chrm_output *output,
     goto error_crtc;
   }
 
-  if (get_plane(drm_fd, crtc_idx, &output->plane) == -1) {
+  if (get_plane(drm_fd, crtc_idx, &output->primary_plane, DRM_PLANE_TYPE_PRIMARY) == -1) {
     chrm_log(CHRM_LOG_ERROR, "failed to get primary plane");
     goto error_plane;
+  }
+
+  if (get_plane(drm_fd, crtc_idx, &output->cursor_plane, DRM_PLANE_TYPE_CURSOR) == -1) {
+    chrm_log(CHRM_LOG_WARNING, "failed to get cursor plane. hardware cursor won't be supported");
   }
 
   return 0;
@@ -246,14 +254,46 @@ error_connector:
   return -1;
 }
 
+static int prepare_plane(drmModeAtomicReqPtr req,
+                         struct chrm_output_drm_object *plane, uint32_t width,
+                         uint32_t height, int32_t x, int32_t y,
+                         uint32_t crtc_id, int fb_id) {
+  if (set_object_property_value(req, plane, "FB_ID", fb_id) < 0)
+    return -1;
+  if (set_object_property_value(req, plane, "CRTC_ID", crtc_id) < 0)
+    return -1;
+  if (set_object_property_value(req, plane, "SRC_X", 0) < 0)
+    return -1;
+  if (set_object_property_value(req, plane, "SRC_Y", 0) < 0)
+    return -1;
+  if (set_object_property_value(req, plane, "SRC_W", width << 16) < 0)
+    return -1;
+  if (set_object_property_value(req, plane, "SRC_H", height << 16) < 0)
+    return -1;
+  if (set_object_property_value(req, plane, "CRTC_X", x) < 0)
+    return -1;
+  if (set_object_property_value(req, plane, "CRTC_Y", y) < 0)
+    return -1;
+  if (set_object_property_value(req, plane, "CRTC_W", width) < 0)
+    return -1;
+  if (set_object_property_value(req, plane, "CRTC_H", height) < 0)
+    return -1;
+
+  return 0;
+}
+
 void chrm_drm_free_output(int drm_fd, struct chrm_output* output) {
   drmModeSetCrtc(drm_fd, output->orig_crtc->crtc_id, output->orig_crtc->buffer_id,
                  0, 0, &output->connector.id, 1, &output->orig_crtc->mode);
   drmModeFreeCrtc(output->orig_crtc);
 
 
-  if (output->plane.props_info) {
-    free_properties(&output->plane);
+  if (output->primary_plane.props_info) {
+    free_properties(&output->primary_plane);
+  }
+
+  if (output->cursor_plane.props_info) {
+    free_properties(&output->cursor_plane);
   }
 
   if (output->crtc.props_info) {
@@ -341,22 +381,41 @@ int chrm_drm_atomic_commit(int drm_fd, struct chrm_output *output,
     goto out;
   }
 
-  struct chrm_output_drm_object *plane = &output->plane;
+  struct chrm_output_drm_object *primary_plane = &output->primary_plane;
+  struct chrm_output_drm_object *cursor_plane = &output->cursor_plane;
 
-  if (set_object_property_value(req, &output->connector, "CRTC_ID", output->crtc.id) < 0)         goto set_prop_error;
-	if (set_object_property_value(req, &output->crtc, "MODE_ID", mode->drm.blob_id) < 0)            goto set_prop_error;
-	if (set_object_property_value(req, &output->crtc, "ACTIVE", 1) < 0)                             goto set_prop_error;
-	if (set_object_property_value(req, plane, "FB_ID", fb_id) < 0)                                  goto set_prop_error;
-	if (set_object_property_value(req, plane, "CRTC_ID", output->crtc.id) < 0)                      goto set_prop_error;
-	if (set_object_property_value(req, plane, "SRC_X", 0) < 0)                                      goto set_prop_error;
-	if (set_object_property_value(req, plane, "SRC_Y", 0) < 0)                                      goto set_prop_error;
-	if (set_object_property_value(req, plane, "SRC_W", mode->width << 16) < 0)                      goto set_prop_error;
-	if (set_object_property_value(req, plane, "SRC_H", mode->height << 16) < 0)                     goto set_prop_error;
-	if (set_object_property_value(req, plane, "CRTC_X", 0) < 0)                                     goto set_prop_error;
-	if (set_object_property_value(req, plane, "CRTC_Y", 0) < 0)                                     goto set_prop_error;
-	if (set_object_property_value(req, plane, "CRTC_W", mode->width) < 0)                           goto set_prop_error;
-	if (set_object_property_value(req, plane, "CRTC_H", mode->height) < 0)                          goto set_prop_error;
-  if (in_fence_fd > -1 && set_object_property_value(req, plane, "IN_FENCE_FD", in_fence_fd) < 0)  goto set_prop_error;
+  if (set_object_property_value(req, &output->connector, "CRTC_ID",
+                                output->crtc.id) < 0) {
+    ret = -1;
+    goto out;
+  }
+  if (set_object_property_value(req, &output->crtc, "MODE_ID",
+                                mode->drm.blob_id) < 0) {
+    ret = -1;
+    goto out;
+  }
+  if (set_object_property_value(req, &output->crtc, "ACTIVE", 1) < 0) {
+    ret = -1;
+    goto out;
+  }
+
+  if ((ret = prepare_plane(req, primary_plane, mode->width,
+                           mode->height, 0, 0, output->crtc.id, fb_id)) == -1)
+    goto out;
+
+  if (cursor_plane->props_info &&
+      (ret = prepare_plane(
+           req, cursor_plane, output->cursor_plane_state.width,
+           output->cursor_plane_state.height, output->cursor_plane_state.x,
+           output->cursor_plane_state.y,
+           output->cursor_plane_state.fb_id ? output->crtc.id : 0,
+           output->cursor_plane_state.fb_id)) == -1)
+    goto out;
+
+  if (in_fence_fd > -1 &&
+      (ret = set_object_property_value(req, primary_plane, "IN_FENCE_FD", in_fence_fd)) < 0) {
+    goto out;
+  }
 
   ret = drmModeAtomicCommit(drm_fd, req, flags, userdata);
   if (ret && !(flags & DRM_MODE_ATOMIC_TEST_ONLY) ) {
@@ -368,11 +427,6 @@ int chrm_drm_atomic_commit(int drm_fd, struct chrm_output *output,
 out:
   drmModeAtomicFree(req);
   return ret;
-
-set_prop_error:
-  chrm_log_errno(CHRM_LOG_ERROR, "failed to set property");
-  drmModeAtomicFree(req);
-  return -1;
 }
 
 int chrm_drm_import_fb_from_dmabuf(int drm_fd, struct chrm_dmabuf *buf) {

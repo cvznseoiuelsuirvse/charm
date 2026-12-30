@@ -5,7 +5,7 @@
 
 #define TAG(n, shift_key)                                                      \
   {LEADER, XKB_KEY_##n, switch_tag, {.u = 1 << (n - 1)}}, {                    \
-    LEADER | CHRM_KEYBOARD_MOD_SHIFT, shift_key, window_move_to_workspace, {      \
+    LEADER | CHRM_KEYBOARD_MOD_SHIFT, shift_key, client_move_to_workspace, {   \
       .u = 1 << (n - 1)                                                        \
     }                                                                          \
   }

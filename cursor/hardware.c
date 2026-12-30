@@ -1,61 +1,95 @@
 #include <stdlib.h>
 #include <gbm.h>
-#include <xf86drm.h>
-#include <xf86drmMode.h>
 
 #include "render/b_allocator.h"
 
 #include "cursor/cursor.h"
 #include "util/log.h"
 
+#define cursor_backbuffer(d) (d)->swapchain.buffers[(d)->swapchain.front ^ 1]
+#define cursor_frontbuffer(d) (d)->swapchain.buffers[(d)->swapchain.front]
+
 struct hw_data {
   struct gbm_device *gbm_dev;
-  struct chrm_gbm_buffer buf;
+  struct {
+    int front;
+    struct chrm_gbm_buffer buffers[2];
+  } swapchain;
 };
 
-int hw_move(struct chrm_cursor *cur, double x, double y, void *data) {
-  struct hw_data *d = data;
-  int ret = drmModeMoveCursor(d->buf.drm_fd, cur->output->crtc.id, x, y);
-  if (ret)
-    chrm_log_errno(CHRM_LOG_ERROR, "drmModeMoveCursor failed");
-
-  return ret;
+static void destroy_swapchain(struct hw_data *d) {
+  if (cursor_backbuffer(d).fb_id) chrm_gbm_buffer_destroy(&cursor_backbuffer(d));
+  if (cursor_frontbuffer(d).fb_id) chrm_gbm_buffer_destroy(&cursor_frontbuffer(d));
 }
 
-int hw_write(struct chrm_cursor *cur, void *buffer, size_t size, void *data) {
-  int ret = 0;
-  struct hw_data *d = data;
-
-  if (gbm_bo_write(d->buf.bo, buffer, size) != 0) {
-    chrm_log_errno(CHRM_LOG_ERROR, "gbm_bo_write failed");
-    ret = 1;
-    goto out;
- }
-
-  uint32_t bo_handle = gbm_bo_get_handle(d->buf.bo).u32;
-  if (drmModeSetCursor(d->buf.drm_fd, cur->output->crtc.id, bo_handle, cur->max_size, cur->max_size) != 0) {
-    chrm_log_errno(CHRM_LOG_ERROR, "drmModeSetCursor failed");
-    ret = 1;
-    goto out;
+static int create_swapchain(struct chrm_output_manager *mgr, struct chrm_cursor *cur, struct hw_data *d) {
+  int res;
+  res = chrm_gbm_buffer_create_fb(mgr->primary->fd, d->gbm_dev, GBM_BO_USE_CURSOR | GBM_BO_USE_WRITE,
+                                    GBM_FORMAT_ARGB8888, &cursor_frontbuffer(d), cur->max_size,
+                                    cur->max_size);
+  if (res < 0) {
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to create gbm buffer[0]");
+    return -1;
   }
 
-out:
-  return ret;
-}
-
-int hw_hide(struct chrm_cursor *cur, void *data) {
-  struct hw_data *d = data;
-
-  if (drmModeSetCursor(d->buf.drm_fd, cur->output->crtc.id, 0, cur->max_size, cur->max_size) != 0) {
-    chrm_log_errno(CHRM_LOG_ERROR, "drmModeSetCursor failed");
-    return 1;
+  res = chrm_gbm_buffer_create_fb(mgr->primary->fd, d->gbm_dev, GBM_BO_USE_CURSOR | GBM_BO_USE_WRITE,
+                                    GBM_FORMAT_ARGB8888, &cursor_backbuffer(d), cur->max_size,
+                                    cur->max_size);
+  if (res < 0) {
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to create gbm buffer[1]");
+    chrm_gbm_buffer_destroy(&cursor_frontbuffer(d));
+    return -1;
   }
+
   return 0;
 }
 
-void hw_free(struct chrm_cursor *cursor, void *data) {
+int hw_move(struct chrm_cursor *cur, double x, double y, void *data) {
+  cur->output->cursor_plane_state.x = x;
+  cur->output->cursor_plane_state.y = y;
+
+  if (chrm_output_commit(cur->mgr, cur->output) < 0) {
+    chrm_log(CHRM_LOG_ERROR, "failed to commit");
+    return -1;
+  }
+
+  return 0;
+}
+
+int hw_write(struct chrm_cursor *cur, void *buffer, size_t size, void *data) {
   struct hw_data *d = data;
-  if (d->buf.bo) chrm_gbm_buffer_destroy(&d->buf);
+
+  struct chrm_gbm_buffer *backbuffer = &cursor_backbuffer(d);
+
+  if (gbm_bo_write(backbuffer->bo, buffer, size) != 0) {
+    chrm_log_errno(CHRM_LOG_ERROR, "gbm_bo_write failed");
+    return -1;
+ }
+
+  cur->output->cursor_plane_state.fb_id = backbuffer->fb_id;
+  d->swapchain.front ^= 1;
+
+  if (chrm_output_commit(cur->mgr, cur->output) < 0) {
+    chrm_log(CHRM_LOG_ERROR, "failed to commit");
+    return -1;
+  }
+
+  return 0;
+}
+
+int hw_hide(struct chrm_cursor *cur, void *data) {
+  cur->output->cursor_plane_state.fb_id = 0;
+  if (chrm_output_commit(cur->mgr, cur->output) < 0) {
+    chrm_log(CHRM_LOG_ERROR, "failed to commit");
+    return -1;
+  }
+
+  return 0;
+}
+
+void hw_free(struct chrm_cursor *cur, void *data) {
+  struct hw_data *d = data;
+  destroy_swapchain(d);
   if (d->gbm_dev) gbm_device_destroy(d->gbm_dev);
   free(d);
 }
@@ -75,21 +109,10 @@ int hw_create(struct chrm_cursor *cur, void **data, void *userdata) {
     goto error;
   }
 
-  if (drmGetCap(mgr->primary->fd, DRM_CAP_CURSOR_WIDTH, &cur->max_size) != 0) cur->max_size = cur->size;
-  if (drmGetCap(mgr->primary->fd, DRM_CAP_CURSOR_HEIGHT, &cur->max_size) != 0) cur->max_size = cur->size;
-  
-  if (cur->max_size < cur->size) {
-    chrm_log(CHRM_LOG_WARNING, "requested cursor size is too big. using %d", cur->max_size);
-    cur->size = cur->max_size;
-  }
+  if (create_swapchain(mgr, cur, d) == -1) goto error;
 
-  int res = chrm_gbm_buffer_create2(mgr->primary->fd, d->gbm_dev, GBM_BO_USE_CURSOR | GBM_BO_USE_WRITE,
-                                    GBM_FORMAT_ARGB8888, &d->buf, cur->max_size,
-                                    cur->max_size);
-  if (res < 0) {
-    chrm_log_errno(CHRM_LOG_ERROR, "failed to create gbm buffer");
-    goto error;
-  }
+  cur->output->cursor_plane_state.width = cur->max_size;
+  cur->output->cursor_plane_state.height = cur->max_size;
 
   *data = d;
   return 0;

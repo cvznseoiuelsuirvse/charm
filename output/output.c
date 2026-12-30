@@ -324,8 +324,11 @@ static int schedule_pageflip(struct chrm_output_manager *mgr, struct chrm_output
       }
 
       ret = -1;
-    } else 
+    } else  {
       output->waiting_for_flip = 1;
+      output->need_redraw = 0;
+    }
+      
 
     if (fence_fd > -1) {
       close(fence_fd);
@@ -538,6 +541,15 @@ int chrm_output_set_mode(struct chrm_output_manager *mgr, struct chrm_output *ou
 }
 
 int chrm_output_try_scanout(struct chrm_output_manager *mgr, struct chrm_output *output, struct chrm_dmabuf *buf) {
+  if (buf->fb_id > 0) {
+do_scanout:
+    output->scanout.pending = buf;
+    buf->scanout_counter++;
+    chrm_ref(buf);
+
+    return 0;
+  }
+
   if (buf->fb_id == -1)
     return -1;
 
@@ -549,10 +561,7 @@ int chrm_output_try_scanout(struct chrm_output_manager *mgr, struct chrm_output 
                              buf->fb_id) < 0)
     return -1;
 
-  output->scanout.pending = buf;
-  buf->scanout_counter++;
-  chrm_ref(buf);
-  return 0;
+  goto do_scanout;
 }
 
 struct chrm_callback *chrm_output_listen(struct chrm_output *output,

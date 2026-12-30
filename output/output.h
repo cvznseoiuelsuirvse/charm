@@ -48,7 +48,14 @@ struct chrm_output {
 
   struct chrm_output_drm_object connector;
   struct chrm_output_drm_object crtc;
-  struct chrm_output_drm_object plane;
+  struct chrm_output_drm_object primary_plane;
+
+  struct chrm_output_drm_object cursor_plane;
+  struct {
+    int32_t x, y;
+    uint32_t width, height;
+    int fb_id;
+  } cursor_plane_state;
 
 	drmModeCrtcPtr orig_crtc;
 
@@ -100,7 +107,6 @@ struct chrm_output_manager {
     int away;
     struct chrm_session_events events;
   } session;
-
 
   struct wl_surface wl_surface;
   struct wp_presentation wp_presentation;

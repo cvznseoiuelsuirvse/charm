@@ -16,12 +16,18 @@
 
 #include "util/log.h"
 #include "util/mem.h"
+#include "util/helpers.h"
 
 struct chrm_scene {
 	chrm_list *nodes; // struct chrm_scene_node *
-  uint32_t z_state[5];
+  uint64_t z_state[CHRM_SCENE_LAYERS_COUNT];
   struct chrm_output_manager *mgr;
   struct chrm_output_events output_events;
+};
+
+struct chrm_node_dims {
+  double x, y;
+  uint32_t width, height;
 };
 
 static void unref_window_quads(struct chrm_scene_node *node) {
@@ -54,7 +60,7 @@ static void create_buffer_quad(struct chrm_scene_buffer *buffer,
   params.width  = buffer->width;
   params.height = buffer->height;
   params.stride = buffer->width * 4;
-  params.format = DRM_FORMAT_ABGR8888;
+  params.format = buffer->format;
   params.base_ptr = buffer->buffer;
   params.offset = 0;
 
@@ -68,12 +74,6 @@ static void create_buffer_quad(struct chrm_scene_buffer *buffer,
       return;
     }
   }
-
-  rawbuf->params.width  = buffer->width;
-  rawbuf->params.height = buffer->height;
-  rawbuf->params.stride = buffer->width * 4;
-  rawbuf->params.format = DRM_FORMAT_ABGR8888;
-  rawbuf->params.base_ptr = buffer->buffer;
 
   quad->type = CHRM_QUAD_BUFFER;
   quad->buffer = rawbuf;
@@ -232,7 +232,9 @@ static int on_redraw(struct chrm_output_manager *mgr, struct chrm_output *output
   uint32_t output_w = output->current_mode->width; 
   uint32_t output_h = output->current_mode->height;
 
-  if ((uint32_t)topmost_quad->width != output_w || (uint32_t)topmost_quad->height != output_h)
+  struct chrm_dmabuf *dma = topmost_quad->buffer;
+
+  if ((uint32_t)dma->params.width != output_w || (uint32_t)dma->params.height != output_h)
     goto compositing;
 
   if (chrm_output_try_scanout(mgr, output, topmost_quad->buffer)) goto compositing;
@@ -346,8 +348,10 @@ struct chrm_scene *chrm_scene_init(struct chrm_output_manager *mgr) {
 
   scene->nodes = chrm_list_new();
 
-  for (int i = 0; i < 5; i++)
-    scene->z_state[i] = CHRM_SCENE_LAYER_SLICE * i + 1;
+  int t = sizeof(*scene->z_state) * 8 - 2;
+  uint64_t slice = (1 << t) / LENGTH(scene->z_state);
+  for (size_t i = 0; i < LENGTH(scene->z_state); i++)
+    scene->z_state[i] = slice * i + 1;
 
   return scene;
 }
@@ -412,7 +416,6 @@ struct chrm_scene_node *chrm_scene_add_surface(struct chrm_scene *scene, struct 
 }
 
 void chrm_scene_node_update(struct chrm_scene_node *node) {
-  chrm_log(CHRM_LOG_DEBUG, "updating node %p (%d)", node, node->type);
   if (node->type == CHRM_SCENE_NODE_WINDOW) {
     unref_window_quads(node);
     chrm_list_clear(node->quads);
@@ -437,8 +440,12 @@ void chrm_scene_node_update(struct chrm_scene_node *node) {
   }
 }
 
-void chrm_scene_node_move(struct chrm_scene_node *node, double dx, double dy) {
+void chrm_scene_node_move(struct chrm_scene_node *node, double x, double y) {
   if (node->type == CHRM_SCENE_NODE_WINDOW) {
+    struct chrm_quad *topmost = node->quads->head->data;
+    double dx = x - topmost->x;
+    double dy = y - topmost->y;
+    
     struct chrm_quad *quad;
     chrm_list_for_each(node->quads, quad) {
       quad->x += dx; 
@@ -446,8 +453,8 @@ void chrm_scene_node_move(struct chrm_scene_node *node, double dx, double dy) {
     }
 
   } else {
-    node->quad->x += dx; 
-    node->quad->y += dy;
+    ((struct chrm_node_dims *)node->data)->x = x;
+    ((struct chrm_node_dims *)node->data)->y = y;
   }
 
 }

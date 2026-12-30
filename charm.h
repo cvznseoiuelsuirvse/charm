@@ -97,7 +97,7 @@ COMBO_HANDLER(client_kill);
 COMBO_HANDLER(move_focus);
 COMBO_HANDLER(switch_tag);
 COMBO_HANDLER(toggle_floating);
-COMBO_HANDLER(window_move_to_workspace);
+COMBO_HANDLER(client_move_to_workspace);
 COMBO_HANDLER(change_mfact);
 COMBO_HANDLER(change_nmaster);
 COMBO_HANDLER(set_layout);

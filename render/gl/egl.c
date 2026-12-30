@@ -340,7 +340,6 @@ fence_error:
   }
 
 out:
-  output->need_redraw = ret;
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
   return ret;
 }

@@ -12,15 +12,14 @@
 #define CHRM_SCENE_CLIENT_BUFFER_RAW 1
 #define CHRM_SCENE_CLIENT_BUFFER_DMA 2
 
-
-#define CHRM_SCENE_LAYER_SLICE 0x33333333
-
 enum chrm_scene_layers {
   CHRM_SCENE_LAYER_BACKGROUND,
   CHRM_SCENE_LAYER_BOTTOM,
   CHRM_SCENE_LAYER_NORMAL,
   CHRM_SCENE_LAYER_TOP,
   CHRM_SCENE_LAYER_OVERLAY,
+  CHRM_SCENE_LAYER_CURSOR,
+  CHRM_SCENE_LAYERS_COUNT,
 };
 
 enum chrm_scene_node_types {
@@ -31,28 +30,33 @@ enum chrm_scene_node_types {
 };
 
 struct chrm_scene_buffer {
-  enum chrm_scene_layers layer;
   double x, y;
   uint32_t width, height;
+
+  enum chrm_scene_layers layer;
+
+  uint32_t format;
   uint8_t *buffer;
   int imported;
 };
 
 struct chrm_scene_surface {
-  struct chrm_wl_object *obj;
-  enum chrm_scene_layers layer;
   double x, y;
   uint32_t width, height;
 
+  enum chrm_scene_layers layer;
+
+  struct chrm_wl_object *obj;
   struct chrm_wl_surface *surface;
 };
 
 struct chrm_scene_rect {
+  double x, y;
+  uint32_t width, height;
+
   enum chrm_scene_layers layer;
 
   float color[4];
-  double x, y;
-  uint32_t width, height;
 };
 
 struct chrm_scene_node {
@@ -79,7 +83,7 @@ struct chrm_scene_node *chrm_scene_add_surface(struct chrm_scene *scene, struct 
 
 struct chrm_scene_node;
 void chrm_scene_node_update(struct chrm_scene_node *node);
-void chrm_scene_node_move(struct chrm_scene_node *node, double dx, double dy);
+void chrm_scene_node_move(struct chrm_scene_node *node, double x, double y);
 void chrm_scene_node_remove(struct chrm_scene *scene, struct chrm_scene_node *node);
 void chrm_scene_node_raise(struct chrm_scene *scene, struct chrm_scene_node *node);
 

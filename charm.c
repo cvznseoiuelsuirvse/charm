@@ -62,12 +62,12 @@
     if (client->mapped && (client->tag & _tag))
 
 #define check_init(t, ret, out_label)                                          \
-  chrm_log(CHRM_LOG_DEBUG, "initializing " #t); \
   if ((t) == NULL) {                                                           \
     (ret) = 1;                                                                 \
-    chrm_log(CHRM_LOG_ERROR, "failed to initialize " #t);                            \
+    chrm_log(CHRM_LOG_ERROR, "failed to initialize " #t);                      \
     goto out_label;                                                            \
-  }
+  } else                                                                       \
+    chrm_log(CHRM_LOG_DEBUG, "initialized " #t);
 
 #define set_color(dst, src)                                                    \
   {                                                                            \
@@ -1595,6 +1595,7 @@ int on_xdg_surface_ack_configure(struct chrm_wl_connection *conn, chrm_wl_args a
 
   if (client->resize_configure == serial) {
     chrm_scene_node_update(client->node);
+    client_border_sync(client);
     client->resize_configure = 0;
   }
 
@@ -2155,7 +2156,7 @@ void change_nmaster(void *cl, int done, bind_args *args) {
     LAYOUT(mon);
 }
 
-void window_move_to_workspace(void *cl, int done, bind_args *args) {
+void client_move_to_workspace(void *cl, int done, bind_args *args) {
   if (!charm.focused_client || charm.tag == args->u) return;
 
   charm.focused_client->tag = args->u;
@@ -2165,6 +2166,8 @@ void window_move_to_workspace(void *cl, int done, bind_args *args) {
   struct client *next;
   if ((next = tag_select_client(1)))
     client_change_focus(next, pointer_x, pointer_y);
+  else
+    bar_clear_title();
   LAYOUT(charm.focused_mon);
 }
 
@@ -2222,7 +2225,7 @@ void client_move(void *cl, int done, bind_args *args) {
 
   charm.pointer.dragging = !done;
 
-  chrm_scene_node_move(client->node, dist_x, dist_y);
+  chrm_scene_node_move(client->node, window->x, window->y);
   client_border_sync(client);
   output_commit(client->mon->output);
 }
@@ -2379,12 +2382,15 @@ void bar_set_title(const char *title) {
 
   block = &charm.bar.blocks[tags + 1];
 
+  set_color(block->rect.color, bar_cfg.title.background_color);
   bar_block_write_text(&charm.bar, block, title, bar->cfg->title.font_color);
+  bar_block_update(block);
 }
 
 void bar_clear_title() {
   struct bar_block *block;
   block = &charm.bar.blocks[tags + 1];
+  set_color(block->rect.color, bar_cfg.text.background_color);
   bar_block_clear_text(&charm.bar, block);
   bar_block_update(block);
 }
@@ -2404,6 +2410,7 @@ void bar_set_layout(struct layout *layout) {
   snprintf(text, sizeof(text), layout->repr, arg);
 
   bar_block_write_text(&charm.bar, block, text, bar->cfg->layout.font_color);
+  bar_block_update(block);
 }
 
 void bar_switch_tag(uint32_t current, uint32_t next) {
@@ -2420,6 +2427,7 @@ void bar_switch_tag(uint32_t current, uint32_t next) {
   snprintf(label, sizeof(label), "%s", tag_lables[tag_i]);
 
   bar_block_write_text(&charm.bar, block, label, bar->cfg->tag.font_inactive);
+  bar_block_update(block);
 
   bit_index(next, tag_i);
   block = &charm.bar.blocks[tag_i];
@@ -2428,6 +2436,7 @@ void bar_switch_tag(uint32_t current, uint32_t next) {
   snprintf(label, sizeof(label), "%s", tag_lables[tag_i]);
 
   bar_block_write_text(&charm.bar, block, label, bar->cfg->tag.font_active);
+  bar_block_update(block);
 
 }
 
@@ -2452,6 +2461,7 @@ void bar_block_init(struct bar *bar, struct bar_block *block) {
   text->y = block->rect.y + bar->v_padding;
 
   text->layer = CHRM_SCENE_LAYER_TOP;
+  text->format = DRM_FORMAT_ABGR8888;
   block->text_node = chrm_scene_add_buffer(charm.scene, text);
   
 }
@@ -2521,7 +2531,7 @@ void bar_block_write_text(struct bar *bar, struct bar_block *block, const char *
     pos_x += (slot->advance.x >> 6) + bar->glyph.spacing;
     pos_y += (slot->advance.y >> 6) + bar->glyph.spacing;
   }
-  bar_block_update(block);
+
 }
 
 int bar_create(struct chrm_output_mode *mode, double scale) {
@@ -2613,6 +2623,7 @@ int bar_create(struct chrm_output_mode *mode, double scale) {
       set_color(rect->color, (!i ? bar->cfg->tag.background_active : bar->cfg->tag.background_inactive)); 
       bar_block_init(bar, block);
       bar_block_write_text(bar, block, label, (!i ? bar->cfg->tag.font_active : bar->cfg->tag.font_inactive));
+      bar_block_update(block);
 
     } else if (i == tags) { // layout indicator
       if (is_bar_horizontal(bar))
@@ -2625,7 +2636,7 @@ int bar_create(struct chrm_output_mode *mode, double scale) {
       bar_set_layout(&charm.layout);
 
     } else if (i == tags + 1) { // title
-      set_color(rect->color, bar->cfg->title.background_color);
+      set_color(rect->color, bar->cfg->text.background_color);
       if (is_bar_horizontal(bar))
         rect->width = mode->width - pen;
       else
@@ -2647,6 +2658,7 @@ int bar_create(struct chrm_output_mode *mode, double scale) {
       set_color(rect->color, bar->cfg->text.background_color);
       bar_block_init(bar, block);
       bar_block_write_text(bar, block, label, bar->cfg->text.font_color);
+      bar_block_update(block);
     }
 
     pen += is_bar_horizontal(bar) ? rect->width : rect->height;
@@ -2689,6 +2701,7 @@ CHRM_EVENT_CALLBACK stdin_text(struct chrm_event_loop *loop, int fd, void *userd
   }
 
   bar_block_write_text(bar, block, buffer, bar->cfg->text.font_color);
+  bar_block_update(block);
 
 out:
   return CHRM_EVENT_OK;
@@ -2771,20 +2784,6 @@ int main() {
   charm.clients = chrm_list_new();
   charm.monitors = chrm_list_new();
   charm.layout = layouts[0];
-
-  struct chrm_cursor *cur = chrm_cursor_init(mgr, session, loop);
-  check_init(cur, ret, out);
-  charm.pointer.cur = cur;
-
-  if (chrm_cursor_load(cur, cursor_theme, cursor_size)) {
-    chrm_log(CHRM_LOG_ERROR, "failed to load cursor");
-    ret = 1;
-    goto out;
-  }
-
-  if (chrm_cursor_set_shape(cur, CHRM_CURSOR_DEFAULT)) {
-    chrm_log(CHRM_LOG_ERROR, "failed to set shape");
-  }
 
   struct chrm_output *output;
   chrm_list_for_each(mgr->outputs, output) {
@@ -2884,6 +2883,21 @@ mode_iter_end:
     chrm_input_add_combo(input, b->modmask, b->keysym, b->btn,
                          (chrm_input_combo_handler)b->handler, &b->args);
   }
+
+  struct chrm_cursor *cur = chrm_cursor_init(mgr, scene, loop);
+  check_init(cur, ret, out);
+  charm.pointer.cur = cur;
+
+  if (chrm_cursor_load(cur, cursor_theme, cursor_size)) {
+    chrm_log(CHRM_LOG_ERROR, "failed to load cursor");
+    ret = 1;
+    goto out;
+  }
+
+  if (chrm_cursor_set_shape(cur, CHRM_CURSOR_DEFAULT)) {
+    chrm_log(CHRM_LOG_ERROR, "failed to set shape");
+  }
+
 
   charm.wl_seat.get_keyboard = on_wl_seat_get_keyboard;
   charm.wl_seat.get_pointer = on_wl_seat_get_pointer;

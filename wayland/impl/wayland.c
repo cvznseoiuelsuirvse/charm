@@ -23,15 +23,15 @@
 #include "render/types.h"
 
 static int damage_surface(struct chrm_wl_surface *surface, chrm_wl_args args) {
-  struct chrm_wl_region_rect rect = {
-    .x      = args[1].i,
-    .y      = args[2].i,
-    .width  = args[3].i,
-    .height = args[4].i,
-  };
-  chrm_list_push(surface->pending.damage, &rect, sizeof(rect));
-
-  surface->pending.commited |= CHRM_WL_SURFACE_STATE_DAMAGE;
+  // struct chrm_wl_region_rect rect = {
+  //   .x      = args[1].i,
+  //   .y      = args[2].i,
+  //   .width  = args[3].i,
+  //   .height = args[4].i,
+  // };
+  // chrm_list_push(surface->pending.damage, &rect, sizeof(rect));
+  //
+  // surface->pending.commited |= CHRM_WL_SURFACE_STATE_DAMAGE;
   return 0;
 }
 
@@ -128,12 +128,12 @@ int chrm_wl_surface_state_apply(struct chrm_wl_surface *surface) {
 
   };
 
-  if (p->commited & CHRM_WL_SURFACE_STATE_DAMAGE) {
-    chrm_list *l = a->damage;
-    a->damage = p->damage;
-    chrm_list_clear(l);
-    p->damage = l;
-  };
+  // if (p->commited & CHRM_WL_SURFACE_STATE_DAMAGE) {
+  //   chrm_list *l = a->damage;
+  //   a->damage = p->damage;
+  //   chrm_list_clear(l);
+  //   p->damage = l;
+  // };
 
   if (p->commited & CHRM_WL_SURFACE_STATE_FEEDBACK) {
     struct chrm_wl_object *o;

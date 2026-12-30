@@ -264,6 +264,7 @@ int chrm_gles_texture_from_dma(struct chrm_gles *gl, struct chrm_gles_texture_dm
 int chrm_gles_texture_from_raw(struct chrm_gles *gl, struct chrm_gles_texture_rawbuf *texture) {
   struct chrm_rawbuf_params *params = &texture->buf.params;
 
+  chrm_log_value(params->format, "0x%08"PRIx32);
   int internal_format, format, type;
   if (drm_fmt_to_gl_fmt(params->format, &internal_format, &format, &type,
                         gl->ext_support.EXT_texture_format_BGRA8888) == -1) {

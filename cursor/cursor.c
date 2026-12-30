@@ -1,9 +1,11 @@
-#include <stdint.h>
-#include <stdlib.h>
 #include <assert.h>
 #include <dirent.h>
+#include <stdint.h>
+#include <stdlib.h>
 #include <sys/timerfd.h>
 #include <unistd.h>
+#include <xf86drm.h>
+#include <xf86drmMode.h>
 
 #include "seat/session.h"
 
@@ -16,6 +18,7 @@
 #include "util/helpers.h"
 
 extern struct chrm_cursor_impl hw_impl;
+extern struct chrm_cursor_impl sw_impl;
 
 static int readline(FILE *f, char *buf, size_t size) {
   size_t i = 0;
@@ -179,18 +182,6 @@ static void unset_timer(int fd) {
   timerfd_settime(fd, 0, &t, NULL);
 }
 
-static int session_enable(struct chrm_session *session, void *userdata) {
-  struct chrm_cursor *cur = userdata;
-  cur->session.away = 0;
-  return 0;
-}
-
-static int session_disable(struct chrm_session *session, void *userdata) {
-  struct chrm_cursor *cur = userdata;
-  cur->session.away = 1;
-  return 0;
-}
-
 static int load_fallback_cursor(struct chrm_cursor *cur) {
   cur->frame = calloc(1, sizeof(*cur->frame));
 
@@ -221,7 +212,6 @@ static int load_fallback_cursor(struct chrm_cursor *cur) {
 }
 
 static int cursor_write(struct chrm_cursor *cur, void *buffer, size_t size) {
-  if (cur->session.away) return 0;
   return cur->impl->write(cur, buffer, size, cur->impl->data);
 }
 
@@ -241,8 +231,12 @@ CHRM_EVENT_CALLBACK on_frame_swap(struct chrm_event_loop *loop, int fd, void *us
 }
 
 int chrm_cursor_load(struct chrm_cursor *cur, const char *theme, size_t size) {
-  if (cur->session.away) return 0;
   cur->size = size;
+  
+  if (cur->max_size < cur->size) {
+    chrm_log(CHRM_LOG_WARNING, "requested cursor size is too big. using %d", cur->max_size);
+    cur->size = cur->max_size;
+  }
 
   if (cur->impl->create(cur, &cur->impl->data, cur->impl->userdata)) {
     chrm_log(CHRM_LOG_ERROR, "failed to create cursor");
@@ -324,12 +318,10 @@ error:
 }
 
 int chrm_cursor_move(struct chrm_cursor *cur, double x, double y) {
-  if (cur->session.away) return 0;
   return cur->impl->move(cur, x, y, cur->impl->data);
 }
 
 int chrm_cursor_hide(struct chrm_cursor *cur) {
-  if (cur->session.away) return 0;
   if (cur->res) { 
     chrm_event_loop_del(cur->loop, cur->res);
     cur->res = NULL;
@@ -339,7 +331,7 @@ int chrm_cursor_hide(struct chrm_cursor *cur) {
 }
 
 struct chrm_cursor *chrm_cursor_init(struct chrm_output_manager *mgr,
-                                     struct chrm_session *session,
+                                     struct chrm_scene *scene,
                                      struct chrm_event_loop *loop) {
   struct chrm_cursor *cur = calloc(1, sizeof(*cur));
   if (!cur) {
@@ -347,28 +339,32 @@ struct chrm_cursor *chrm_cursor_init(struct chrm_output_manager *mgr,
     return NULL;
   }
 
+  if (drmGetCap(mgr->primary->fd, DRM_CAP_CURSOR_WIDTH, &cur->max_size) != 0) cur->max_size = cur->size;
+  if (drmGetCap(mgr->primary->fd, DRM_CAP_CURSOR_HEIGHT, &cur->max_size) != 0) cur->max_size = cur->size;
+
   cur->output = chrm_list_get(mgr->outputs, 0);
   assert(cur->output);
 
   cur->loop = loop;
-
-  cur->session.events.enable = session_enable;
-  cur->session.events.disable = session_disable;
-  chrm_session_listen(session, &cur->session.events, cur);
+  cur->mgr = mgr;
 
 	char *cursor_type = getenv("CHARM_HARDWARE_CURSOR");
-  if (cursor_type) {
-    if (*cursor_type == '1') goto hw;
-    else {
-      chrm_log(CHRM_LOG_WARNING, "software cursor isn't implemented yet. using hardware cursor");
-      goto hw;
-    }
+    if (!cursor_type || *cursor_type == '1') {
+      if (!cur->output->cursor_plane.props_info) {
+        chrm_log(CHRM_LOG_WARNING, "hardware cursor is not supported on this machine");
+        goto sw;
+      }
 
-  } else {
-hw:
-    cur->impl = &hw_impl;
-    cur->impl->userdata = mgr;
-  }
+      cur->impl = &hw_impl;
+      cur->impl->userdata = mgr;
+      chrm_log(CHRM_LOG_INFO, "hardware cursor is used");
+
+    } else {
+sw:
+      cur->impl = &sw_impl;
+      cur->impl->userdata = scene;
+      chrm_log(CHRM_LOG_INFO, "software cursor is used");
+    }
 
   return cur;
 }
