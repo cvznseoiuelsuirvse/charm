@@ -1,6 +1,7 @@
-#include <unistd.h>
 #include <fcntl.h>
+#include <stdlib.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "wayland/display.h"
 
@@ -21,7 +22,7 @@
 #include "util/callback.h"
 #include "util/helpers.h"
 
-static int open_gpu(struct chrm_session *session) {
+static int open_gpu(struct chrm_session *session, struct chrm_output_manager *mgr) {
   char gpu_path[128];
   int gpu_found = 0;
   for (int i = 0; i < 10; i++) {
@@ -46,20 +47,34 @@ static int open_gpu(struct chrm_session *session) {
     goto error;
   }
 
-
   if (drmSetClientCap(dev->fd, DRM_CLIENT_CAP_UNIVERSAL_PLANES, 1)) {
     chrm_log_errno(CHRM_LOG_ERROR, "failed to set DRM_CLIENT_CAP_UNIVERSAL_PLANES cap");
-    goto error_set_cap;
+    goto error_post_open;
   }
 
   if (drmSetClientCap(dev->fd, DRM_CLIENT_CAP_ATOMIC, 1)) {
     chrm_log_errno(CHRM_LOG_ERROR, "failed to set DRM_CLIENT_CAP_ATOMIC cap");
-    goto error_set_cap;
+    goto error_post_open;
   }
 
-  return dev->fd;
+  char *render_node_path = drmGetRenderDeviceNameFromFd(dev->fd);
+  int render_fd = open(gpu_path, O_RDWR | O_CLOEXEC);
 
-error_set_cap:
+  if (render_fd < 0) {
+    chrm_log(CHRM_LOG_ERROR, "failed to open render node %s", render_node_path);
+    free(render_node_path);
+    goto error_post_open;
+  }
+
+  mgr->primary = dev;
+  mgr->render_fd = render_fd;
+
+  free(render_node_path);
+
+  return 0;
+
+
+error_post_open:
   chrm_session_device_close(session, dev);
 
 error:
@@ -72,13 +87,13 @@ static int create_swapchain(struct chrm_output *output, struct chrm_output_manag
   uint32_t width = mode->width;
   uint32_t height = mode->height;
 
-  output->swapchain.buffers[0] = chrm_renderer_create_framebuffer(mgr->renderer, width, height);
+  output->swapchain.buffers[0] = chrm_renderer_create_framebuffer(mgr->renderer, mgr->primary->fd, width, height);
   if (!(output->swapchain.buffers[0])) {
     chrm_log(CHRM_LOG_ERROR, "failed to create swapchain buffer[0]");
     return -1;
   }
 
-  output->swapchain.buffers[1] = chrm_renderer_create_framebuffer(mgr->renderer, width, height);
+  output->swapchain.buffers[1] = chrm_renderer_create_framebuffer(mgr->renderer, mgr->primary->fd, width, height);
   if (!(output->swapchain.buffers[1])) {
     chrm_log(CHRM_LOG_ERROR, "failed to create swapchain buffer[1]");
     return -1;
@@ -255,7 +270,7 @@ static int handle_drm_event(struct chrm_output_manager *mgr) {
     .page_flip_handler2 = pageflip_handler,
   };
 
-  if (drmHandleEvent(mgr->drm_fd, &ctx) < 0) {
+  if (drmHandleEvent(mgr->primary->fd, &ctx) < 0) {
     chrm_log_errno(CHRM_LOG_ERROR, "drmHandleEvent failed");
     return -1;
   }
@@ -263,6 +278,8 @@ static int handle_drm_event(struct chrm_output_manager *mgr) {
 }
 
 static int schedule_pageflip(struct chrm_output_manager *mgr, struct chrm_output *output) {
+  if (mgr->session.away) return 0;
+
   int ret = 0;
   if (output->need_redraw && !output->waiting_for_flip) {
     chrm_callback_notify_all(output->cb, chrm_output_events, schedule, mgr, output);
@@ -296,7 +313,7 @@ static int schedule_pageflip(struct chrm_output_manager *mgr, struct chrm_output
 
     }
     
-    if (chrm_drm_atomic_commit(mgr->drm_fd, output, output->current_mode,
+    if (chrm_drm_atomic_commit(mgr->primary->fd, output, output->current_mode,
                             DRM_MODE_ATOMIC_NONBLOCK | DRM_MODE_PAGE_FLIP_EVENT,
                             output, fence_fd, fb_id)) {
       chrm_log(CHRM_LOG_ERROR, "failed to atomic commit");
@@ -322,13 +339,19 @@ out:
 
 static int session_enable(struct chrm_session *session, void *userdata) {
   struct chrm_output_manager *mgr = userdata;
+  mgr->session.away = 0;
+
   struct chrm_output *o;
   chrm_list_for_each(mgr->outputs, o) {
     chrm_output_commit(mgr, o);
   }
+
   return 0;
 }
+
 static int session_disable(struct chrm_session *session, void *userdata) {
+  struct chrm_output_manager *mgr = userdata;
+  mgr->session.away = 1;
   return 0;
 }
 
@@ -351,7 +374,7 @@ static void *on_wp_presentation_bind(struct chrm_wl_connection *conn, struct chr
 
 static void *on_wl_drm_bind(struct chrm_wl_connection *conn, struct chrm_wl_object *wl_drm, void *userdata) {
   struct chrm_output_manager *mgr = userdata;
-  char *render_node = drmGetRenderDeviceNameFromFd(mgr->drm_fd);
+  char *render_node = drmGetRenderDeviceNameFromFd(mgr->primary->fd);
   wl_drm_device(conn, wl_drm->id, render_node);
   wl_drm_capabilities(conn, wl_drm->id, WL_DRM_CAPABILITY_PRIME);
   free(render_node);
@@ -477,7 +500,7 @@ static int on_wp_linux_drm_syncobj_manager_v1_import_timeline(struct chrm_wl_con
   struct chrm_output_manager *mgr = userdata;
   chrm_wl_fd obj_fd = args[2].F;
 
-  struct chrm_drm_sync_object *syncobj = chrm_drm_sync_object_import(mgr->drm_fd, obj_fd);
+  struct chrm_drm_sync_object *syncobj = chrm_drm_sync_object_import(mgr->primary->fd, obj_fd);
   close(obj_fd);
 
   if (!syncobj) {
@@ -505,7 +528,7 @@ int chrm_output_set_mode(struct chrm_output_manager *mgr, struct chrm_output *ou
     return -1;
   }
 
-  chrm_drm_atomic_commit(mgr->drm_fd, output, mode,
+  chrm_drm_atomic_commit(mgr->primary->fd, output, mode,
                          DRM_MODE_ATOMIC_ALLOW_MODESET, NULL, -1,
                          chrm_output_backbuffer(output)->fb_id);
 
@@ -518,10 +541,10 @@ int chrm_output_try_scanout(struct chrm_output_manager *mgr, struct chrm_output 
   if (buf->fb_id == -1)
     return -1;
 
-  if (!buf->fb_id && chrm_drm_import_fb_from_dmabuf(mgr->drm_fd, buf) < 0)
+  if (!buf->fb_id && chrm_drm_import_fb_from_dmabuf(mgr->primary->fd, buf) < 0)
     return -1;
 
-  if (chrm_drm_atomic_commit(mgr->drm_fd, output, output->current_mode,
+  if (chrm_drm_atomic_commit(mgr->primary->fd, output, output->current_mode,
                              DRM_MODE_ATOMIC_TEST_ONLY, NULL, -1,
                              buf->fb_id) < 0)
     return -1;
@@ -544,13 +567,19 @@ void chrm_output_manager_free(struct chrm_output_manager *mgr) {
     chrm_list_for_each(mgr->outputs, output) {
       destroy_swapchain(mgr->renderer, output);
       chrm_list_destroy(output->cb);
-      chrm_drm_free_output(mgr->drm_fd, output);
+      chrm_drm_free_output(mgr->primary->fd, output);
     }
     chrm_list_destroy(mgr->outputs);
   }
 
   if (mgr->renderer)
     chrm_renderer_free(mgr->renderer);
+
+  if (mgr->primary)
+    chrm_session_device_close(mgr->session.session, mgr->primary);
+
+  if (mgr->render_fd)
+    close(mgr->render_fd);
 
   free(mgr);
 }
@@ -562,34 +591,30 @@ struct chrm_output_manager *chrm_output_manager_init(struct chrm_session *sessio
     return NULL;
   }
 
-  int drm_fd = open_gpu(session);
-  if (drm_fd == -1) {
+  int res = open_gpu(session, mgr);
+  if (res == -1) {
     chrm_log(CHRM_LOG_ERROR, "failed to open a GPU");
     goto error;
   }
 
-  mgr->outputs = chrm_drm_get_outputs(drm_fd);
+  mgr->outputs = chrm_drm_get_outputs(mgr->primary->fd);
   if (!mgr->outputs) {
     chrm_log(CHRM_LOG_ERROR, "failed to get outputs");
     goto error;
   }
 
-  mgr->drm_fd = drm_fd;
-  mgr->renderer = chrm_renderer_init(drm_fd);
+
+  mgr->renderer = chrm_renderer_init(mgr->render_fd);
   if (!mgr->renderer) {
     chrm_log(CHRM_LOG_ERROR, "failed to initialize renderer");
     goto error;
   }
 
-  uint64_t w, h;
-  if (drmGetCap(mgr->drm_fd, DRM_CAP_CURSOR_WIDTH, &w) != 0) w = 64;
-  if (drmGetCap(mgr->drm_fd, DRM_CAP_CURSOR_HEIGHT, &h) != 0) h = 64;
-
   struct chrm_output *output;
   chrm_list_for_each(mgr->outputs, output) {
     output->cb = chrm_list_new();
 
-    output->timeline = chrm_drm_sync_object_create(drm_fd);
+    output->timeline = chrm_drm_sync_object_create(mgr->primary->fd);
     output->timeline_point = 1;
 
     if (!output->timeline) {
@@ -623,15 +648,16 @@ struct chrm_output_manager *chrm_output_manager_init(struct chrm_session *sessio
   chrm_wl_interface_support("wp_presentation", on_wp_presentation_bind, NULL);
 
   uint64_t value = 0;
-  drmGetCap(mgr->drm_fd, DRM_CAP_SYNCOBJ_TIMELINE, &value);
+  drmGetCap(mgr->primary->fd, DRM_CAP_SYNCOBJ_TIMELINE, &value);
   if (value && mgr->renderer->support.explicit_sync)
     chrm_wl_interface_support("wp_linux_drm_syncobj_manager_v1", NULL, NULL);
 
-  session->cb.enable = session_enable;
-  session->cb.disable = session_disable;
-  session->cb.userdata = mgr;
+  mgr->session.session = session;
+  mgr->session.events.enable = session_enable;
+  mgr->session.events.disable = session_disable;
+  chrm_session_listen(session, &mgr->session.events, mgr);
 
-  chrm_event_loop_add(loop, drm_fd, drm_callback, mgr, NULL);
+  chrm_event_loop_add(loop, mgr->primary->fd, drm_callback, mgr, NULL);
 
   return mgr;
 

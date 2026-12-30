@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <assert.h>
 
 #include "util/log.h"
 
@@ -47,11 +48,12 @@ void chrm_ref(void *data) {
 
 void chrm_unref(void *data) {
   struct metadata *m = (struct metadata *)data - 1;
+  assert(m->ref_count > 0);
   m->ref_count--;
   chrm_log(CHRM_LOG_DEBUG, "unref=%d %p (allocated from %s)", m->ref_count, data, m->loc);
   if (m->ref_count == 0) {
     if (m->defer) {
-      chrm_log(CHRM_LOG_DEBUG, "deferring %p", m);
+      chrm_log(CHRM_LOG_DEBUG, "calling defer function %p for %p", m->defer, m);
       m->defer(data, m->defer_userdata);
     }
     free((struct metadata *)data - 1);

@@ -190,7 +190,6 @@ void chrm_window_deactivate(struct chrm_window *window) {
 }
 
 void chrm_window_activate(struct chrm_window *window) {
-  chrm_log(CHRM_LOG_INFO, "activating window");
   struct chrm_xdg_toplevel *toplevel = window->toplevel;
 
   uint32_t width = window->width / window->scale;
@@ -215,7 +214,6 @@ void chrm_window_activate(struct chrm_window *window) {
 };
 
 void chrm_window_focus(struct chrm_window *window, double mx, double my, int enter_kbd) {
-  chrm_log(CHRM_LOG_INFO, "focusing window");
   double lx, ly;
   struct chrm_wl_surface *hovered = chrm_window_surface_at(window, mx, my, &lx, &ly);
 

@@ -2,8 +2,8 @@
 #define CHARM_BACKEND_SEAT_VT_H
 
 int vt_open(int vt);
-int vt_disable(int fd);
-int vt_enable(int fd);
+int vt_disable(int vt);
+int vt_enable(int vt);
 int vt_set_graphics(int fd, int enable);
 int vt_set_keyboard(int fd, int enable);
 int vt_get_current_num();

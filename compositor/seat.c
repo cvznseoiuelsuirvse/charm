@@ -6,7 +6,6 @@
 #include "compositor/seat.h"
 
 #include "util/log.h"
-#include "util/mem.h"
 #include "util/helpers.h"
 
 #define EVENT_POINTER  1 << 0
@@ -266,7 +265,7 @@ struct chrm_seat *chrm_seat_init() {
 void chrm_seat_free(struct chrm_seat *seat) { 
   chrm_list_destroy(seat->keyboards);
   chrm_list_destroy(seat->pointers);
-  chrm_unref(seat); 
+  free(seat); 
 }
 
 void chrm_seat_pointer_focus(struct chrm_seat *seat, struct chrm_wl_surface *surface, double x, double y) {

@@ -4,7 +4,7 @@
 #include <libinput.h>
 #include <xkbcommon/xkbcommon.h>
 
-#include "util/event_loop.h"
+#include "seat/session.h"
 
 typedef void (*chrm_input_combo_handler)(void *cb, int done, void *userdata);
 
@@ -54,10 +54,10 @@ struct chrm_input_events {
 	void (*keyboard_key)  (struct chrm_input_keyboard_event *event, void *userdata);
 };
 
-struct chrm_input_libinput_interface {
-	void *userdata;
-	int (*open_restricted)(const char *path, int flags, void *userdata);
+struct chrm_input_interface {
+	int  (*open_restricted)(const char *path, int flags, void *userdata);
 	void (*close_restricted)(int fd, void *userdata);
+  void *userdata;
 };
 
 struct chrm_input_config {
@@ -66,6 +66,8 @@ struct chrm_input_config {
 
 struct chrm_input {
 	struct libinput *libinput;
+  struct libinput_interface interface;
+
   struct chrm_input_config *config;
 
 	struct {
@@ -74,6 +76,8 @@ struct chrm_input {
 		struct xkb_state	    *state;
 		struct xkb_rule_names *rule_names;
 	} xkb;
+
+  struct chrm_session_events session_events;
 
 	uint8_t capabilities;
 
@@ -98,10 +102,9 @@ struct chrm_input_combo {
   } mouse;
 };
 
-struct chrm_input *
-chrm_input_init(struct chrm_event_loop *loop,
-             struct chrm_input_libinput_interface *libinput_interface,
-             struct chrm_input_config *config);
+struct chrm_input *chrm_input_init(struct chrm_session *session,
+                                   struct chrm_input_interface *interface,
+                                   struct chrm_input_config *config);
 void chrm_input_free(struct chrm_input *input);
 
 int chrm_input_init_xkb_state(struct chrm_input *input, struct xkb_rule_names *rule_names);

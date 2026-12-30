@@ -14,7 +14,7 @@ static unsigned long n_signal_handlers = 0;
 static struct __signal_handler signal_handlers[64]; // should be enough
 
 static void signal_handler(int signal) {
-  for(unsigned long i = 0; i < n_signal_handlers; i++) {
+  for(size_t i = 0; i < n_signal_handlers; i++) {
     struct __signal_handler h = signal_handlers[i];
     if (h.signal == signal)
       h.handler(signal, h.userdata);

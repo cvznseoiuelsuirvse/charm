@@ -442,12 +442,6 @@ EGLImageKHR chrm_egl_create_image_from_dmabuf(struct chrm_egl *egl, struct chrm_
   if (!image)
     egl_error("eglCreateImageKHR");
 
-
-  for (uint32_t i = 0; i < params->n_planes; i++) {
-    close(params->planes[i].fd);
-    params->planes[i].fd = -1;
-  }
-
   return image;
 }
 
@@ -553,7 +547,9 @@ struct chrm_gbm_buffer *chrm_egl_create_framebuffer(void *backend, int drm_fd,
     return NULL;
   }
 
-  if (chrm_gbm_buffer_create(drm_fd,gbm_dev,  &fb->gbm, width, height) < 0) {
+  if (chrm_gbm_buffer_create_fb(
+          drm_fd, gbm_dev, GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING,
+          DRM_FORMAT_XRGB8888, &fb->gbm, width, height) < 0) {
     chrm_log(CHRM_LOG_ERROR, "failed to create chrm_gbm_buffer");
     goto error;
   }
@@ -562,6 +558,11 @@ struct chrm_gbm_buffer *chrm_egl_create_framebuffer(void *backend, int drm_fd,
   if (!fb->image) {
     chrm_log(CHRM_LOG_ERROR, "failed to create image from gbm buffer");
     goto error_post_gbm;
+  }
+
+  for (uint32_t i = 0; i < fb->gbm.params.n_planes; i++) {
+    close(fb->gbm.params.planes[i].fd);
+    fb->gbm.params.planes[i].fd = -1;
   }
 
   if (chrm_gles_gen_framebuffer(&egl->gles, fb)) {
@@ -608,7 +609,7 @@ void chrm_egl_read_pixels_into_raw(void *backend, struct chrm_gbm_buffer *src,
 
   struct chrm_egl *egl = backend;
   struct chrm_gles_framebuffer *fb = (struct chrm_gles_framebuffer *)src;
-  chrm_gles_read_pixels(&egl->gles, fb->fbo, fb->gbm.drm_format, dst_x, dst_y, dst_w, dst_h, dst_stride, dst);
+  chrm_gles_read_pixels(&egl->gles, fb->fbo, fb->gbm.format, dst_x, dst_y, dst_w, dst_h, dst_stride, dst);
 }
 
 void chrm_egl_free(void *data) {

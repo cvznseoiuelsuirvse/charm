@@ -76,6 +76,11 @@ struct chrm_cursor {
   struct chrm_event_loop *loop;
   struct chrm_event_loop_resource *res;
 
+  struct {
+    int away;
+    struct chrm_session_events events;
+  } session;
+
   struct chrm_cursor_impl *impl;
 };
 
@@ -90,7 +95,9 @@ struct chrm_cursor_impl {
   void  *userdata;
 };
 
-struct chrm_cursor *chrm_cursor_init(struct chrm_output_manager *mgr, struct chrm_event_loop *loop);
+struct chrm_cursor *chrm_cursor_init(struct chrm_output_manager *mgr,
+                                     struct chrm_session *session,
+                                     struct chrm_event_loop *loop);
 int chrm_cursor_load(struct chrm_cursor *cur, const char *theme, size_t size);
 int chrm_cursor_set_shape(struct chrm_cursor *cur, enum chrm_cursor_shape shape);
 int chrm_cursor_move(struct chrm_cursor *cur, double x, double y);

@@ -1,17 +1,18 @@
 #include <stdlib.h>
 #include <libseat.h>
 
-#include "seat/session/seat.h"
+#include "seat/seat.h"
 
 #include "util/log.h"
 
 struct libseat_backend {
   struct libseat *libseat;
 
-  struct chrm_session_seat_listener *listener;
-  void *listener_data;
+  chrm_session_seat_enable seat_enable;
+  chrm_session_seat_enable seat_disable;
+  void *userdata;
 
-  struct libseat_seat_listener *ls_listener;
+  struct libseat_seat_listener listener;
 };
 
 static void log_libseat(enum libseat_log_level level, const char *format, va_list args) {
@@ -23,41 +24,40 @@ static void log_libseat(enum libseat_log_level level, const char *format, va_lis
 
 static void handle_enable(struct libseat *libseat, void *userdata) {
   struct libseat_backend *ls_backend = userdata;
-  if (ls_backend->listener->seat_enable)
-    ls_backend->listener->seat_enable(NULL, ls_backend->listener_data);
+  if (ls_backend->seat_enable)
+    ls_backend->seat_enable(ls_backend->userdata);
 }
 
 static void handle_disable(struct libseat *libseat, void *userdata) {
   struct libseat_backend *ls_backend = userdata;
-  if (ls_backend->listener->seat_disable)
-    ls_backend->listener->seat_disable(NULL, ls_backend->listener_data);
+  if (ls_backend->seat_disable)
+    ls_backend->seat_disable(ls_backend->userdata);
+  libseat_disable_seat(libseat);
 }
 
-static int _libseat_open(void **backend, struct chrm_session_seat_listener *listener, void *listener_data) {
-  struct libseat_backend *ls_backend = calloc(1, sizeof(*ls_backend));
-  if (!ls_backend) return -1;
+static int _libseat_open(void **backend, chrm_session_seat_enable enable, chrm_session_seat_disable disable, void *data) {
+  struct libseat_backend *libseat = calloc(1, sizeof(*libseat));
+  if (!libseat) return -1;
 
-  struct libseat_seat_listener *ls_listener = calloc(1, sizeof(*ls_listener));
-  ls_listener->enable_seat = handle_enable;
-  ls_listener->disable_seat = handle_disable;
+  libseat->listener.enable_seat = handle_enable;
+  libseat->listener.disable_seat = handle_disable;
 
   libseat_set_log_handler(log_libseat);
 	libseat_set_log_level(LIBSEAT_LOG_LEVEL_INFO);
 
-  struct libseat *seat = libseat_open_seat(ls_listener, ls_backend);
+  struct libseat *seat = libseat_open_seat(&libseat->listener, libseat);
   if (!seat) {
     chrm_log_errno(CHRM_LOG_ERROR, "libseat_open_seat failed");
-    free(ls_backend);
-    free(ls_listener);
+    free(libseat);
     return -1;
   }
 
-  ls_backend->libseat = seat;
-  ls_backend->listener = listener;
-  ls_backend->listener_data = listener_data;
-  ls_backend->ls_listener = ls_listener;
+  libseat->libseat = seat;
+  libseat->seat_enable = enable;
+  libseat->seat_disable = disable;
+  libseat->userdata = data;
 
-  *backend = ls_backend;
+  *backend = libseat;
 
   return 0;
 }
@@ -65,7 +65,6 @@ static int _libseat_open(void **backend, struct chrm_session_seat_listener *list
 static void _libseat_close(void *backend) {
   struct libseat_backend *b = backend;
   libseat_close_seat(b->libseat);
-  free(b->ls_listener);
   free(backend);
 }
 

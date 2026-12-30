@@ -17,9 +17,8 @@
 #define chrm_wl_fixed_to_double(v) (double)((v) / 256.0f)
 #define chrm_wl_fixed_from_double(v) (chrm_wl_fixed)((v) * 256.0f)
 
-#define chrm_wl_objects_for_each(conn, obj) \
-	__attribute__((unused)) uint64_t __key; \
-	chrm_map_for_each(chrm_wl_connection_get_objects(conn), __key, obj) \
+#define chrm_wl_objects_for_each(conn, obj)                                    \
+  chrm_list_for_each((conn)->objects, obj)
 
 typedef int32_t 		chrm_wl_int;
 typedef uint32_t		chrm_wl_uint;

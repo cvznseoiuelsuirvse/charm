@@ -116,7 +116,7 @@ static VkBool32 vk_debug(VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity,
   return VK_TRUE;
 }
 
-static VkPhysicalDevice select_physical_device(VkInstance inst, int drm_fd) {
+static VkPhysicalDevice select_physical_device(VkInstance inst, int render_fd) {
   VkResult result;
 
   uint32_t dev_count;
@@ -131,8 +131,8 @@ static VkPhysicalDevice select_physical_device(VkInstance inst, int drm_fd) {
   }
 
   struct stat st;
-  if (fstat(drm_fd, &st) < 0) {
-    chrm_log_errno(CHRM_LOG_ERROR, "failed to fstat on drm_fd");
+  if (fstat(render_fd, &st) < 0) {
+    chrm_log_errno(CHRM_LOG_ERROR, "failed to fstat on render_fd");
     return NULL;
   }
 
@@ -179,10 +179,10 @@ static int create_command_pool(struct chrm_vulkan *vk) {
   return 0;
 }
 
-static int create_device(struct chrm_vulkan_device *dev, VkInstance inst, int drm_fd) {
+static int create_device(struct chrm_vulkan_device *dev, VkInstance inst, int render_fd) {
   VkResult result;
 
-  dev->phys_dev = select_physical_device(inst, drm_fd);
+  dev->phys_dev = select_physical_device(inst, render_fd);
   if (!dev->phys_dev) {
     chrm_log(CHRM_LOG_ERROR, "failed to select physical device");
     return -1;
@@ -410,7 +410,7 @@ int chrm_vulkan_init(void **backend, struct chrm_renderer *renderer) {
     chrm_log_errno(CHRM_LOG_ERROR, "failed to allocate chrm_vulkan");
     return -1;
   }
-  vk->drm_fd = renderer->drm_fd;
+  vk->render_fd = renderer->render_fd;
   
   if (create_instance(&vk->instance) == -1) {
     chrm_log(CHRM_LOG_ERROR, "failed to create chrm_vulkan_instance");
@@ -418,7 +418,7 @@ int chrm_vulkan_init(void **backend, struct chrm_renderer *renderer) {
     return -1;
   }
 
-  if (create_device(&vk->device, vk->instance.inst, vk->drm_fd) == -1) {
+  if (create_device(&vk->device, vk->instance.inst, vk->render_fd) == -1) {
     chrm_log(CHRM_LOG_ERROR, "failed to create chrm_vulkan_device");
     chrm_vulkan_destroy(vk);
     return -1;

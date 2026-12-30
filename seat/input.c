@@ -1,10 +1,17 @@
 #include <assert.h>
 #include <unistd.h>
 
+#include "wayland/display.h"
+#include "wayland/proto/wayland.h"
+#include "wayland/impl/wayland.h"
+
 #include "seat/input.h"
+#include "seat/session.h"
+#include "util/callback.h"
+#include "util/event_loop.h"
 #include "util/log.h"
 #include "util/shm.h"
-#include "util/callback.h"
+#include "util/mem.h"
 
 #define IS_MOUSE_COMBO(cl, input)                                              \
   ((cl->mod_mask & input->state.mod_mask) == cl->mod_mask) &&                  \
@@ -36,8 +43,6 @@ enum chrm_input_notifier {
 
 	CHRM_INPUT_NOTIFY_ON_KEYBOARD_KEY,
 };
-
-static struct libinput_interface interface;
 
 
 static struct xkb_state *get_xkb_state(struct chrm_input *input) {
@@ -278,6 +283,32 @@ static int input_dispatch(struct chrm_input *input) {
 
 }
 
+static void *on_wl_seat_bind(struct chrm_wl_connection *conn, struct chrm_wl_object *wl_seat, void *userdata) {
+  struct chrm_input *input = userdata;
+  if (wl_seat->version >= WL_SEAT_NAME_SINCE)
+    wl_seat_name(conn, wl_seat->id, "seat0");
+
+  wl_seat_capabilities(conn, wl_seat->id, input->capabilities);
+
+  struct chrm_wl_seat *seat = chrm_malloc(sizeof(*seat));
+  seat->obj = wl_seat;
+  return seat;
+}
+
+static int session_enable(struct chrm_session *session, void *userdata) {
+  struct chrm_input *input = userdata;
+  libinput_resume(input->libinput);
+  return 0;
+}
+
+static int session_disable(struct chrm_session *session, void *userdata) {
+  struct chrm_input *input = userdata;
+  libinput_suspend(input->libinput);
+  return 0;
+}
+
+
+
 CHRM_EVENT_CALLBACK libinput_dispatch_handler(struct chrm_event_loop *loop, int fd, void *userdata) {
   struct chrm_input *input = userdata;
   int ret = input_dispatch(input);
@@ -384,10 +415,9 @@ void chrm_input_free(struct chrm_input *input) {
   free(input);
 }
 
-struct chrm_input *
-chrm_input_init(struct chrm_event_loop *loop,
-             struct chrm_input_libinput_interface *libinput_interface,
-             struct chrm_input_config *config) {
+struct chrm_input *chrm_input_init(struct chrm_session *session,
+                                   struct chrm_input_interface *interface,
+                                   struct chrm_input_config *config) {
   struct chrm_input *input = calloc(1, sizeof(*input));
   if (!input) {
     chrm_log(CHRM_LOG_ERROR, "calloc failed");
@@ -396,11 +426,11 @@ chrm_input_init(struct chrm_event_loop *loop,
 
   input->config = config;
 
-  interface.open_restricted = libinput_interface->open_restricted;
-  interface.close_restricted = libinput_interface->close_restricted;
+  input->interface.open_restricted = interface->open_restricted;
+  input->interface.close_restricted = interface->close_restricted;
 
   struct udev *udev = udev_new();
-  struct libinput *libinput = libinput_udev_create_context(&interface, libinput_interface->userdata, udev);
+  struct libinput *libinput = libinput_udev_create_context(&input->interface, interface->userdata, udev);
   if (!libinput) {
     chrm_log(CHRM_LOG_ERROR, "libinput_udev_create_context failed");
     goto error;
@@ -420,7 +450,7 @@ chrm_input_init(struct chrm_event_loop *loop,
   }
 
   int fd = libinput_get_fd(libinput);
-  chrm_event_loop_add(loop, fd, libinput_dispatch_handler, input, NULL);
+  chrm_event_loop_add(session->loop, fd, libinput_dispatch_handler, input, NULL);
 
   input->event_cb = chrm_list_new();
   input->combo_cb = chrm_list_new();
@@ -430,6 +460,12 @@ chrm_input_init(struct chrm_event_loop *loop,
     chrm_log(CHRM_LOG_ERROR, "xkb_context_new failed");
     goto error;
   }
+
+  input->session_events.enable = session_enable;
+  input->session_events.disable = session_disable;
+  chrm_session_listen(session, &input->session_events, input);
+
+  chrm_wl_interface_support("wl_seat", on_wl_seat_bind, input);
 
   return input;
 

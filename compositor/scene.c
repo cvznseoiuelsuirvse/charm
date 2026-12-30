@@ -219,12 +219,12 @@ static int on_redraw(struct chrm_output_manager *mgr, struct chrm_output *output
   }
 
   struct chrm_quad *topmost_quad;
-  if (topmost_node->type == CHRM_SCENE_NODE_WINDOW) {
+  if (topmost_node->type == CHRM_SCENE_NODE_WINDOW && topmost_node->quads->tail) {
       // TODO: allow up to AVAILABLE_PLANES quads so we can put them into different
       // planes to allow direct scanout with multiple surfaces
-      topmost_quad = topmost_node->quads->tail->data;
+    topmost_quad = topmost_node->quads->tail->data;
   } else if (topmost_node->type == CHRM_SCENE_NODE_SURFACE) {
-      topmost_quad = topmost_node->quad;
+    topmost_quad = topmost_node->quad;
   } else goto compositing;
 
   if (topmost_quad->buffer_type != CHRM_QUAD_BUFFER_DMA) goto compositing;
@@ -412,6 +412,7 @@ struct chrm_scene_node *chrm_scene_add_surface(struct chrm_scene *scene, struct 
 }
 
 void chrm_scene_node_update(struct chrm_scene_node *node) {
+  chrm_log(CHRM_LOG_DEBUG, "updating node %p (%d)", node, node->type);
   if (node->type == CHRM_SCENE_NODE_WINDOW) {
     unref_window_quads(node);
     chrm_list_clear(node->quads);

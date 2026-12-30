@@ -5,6 +5,8 @@
 #include <sys/timerfd.h>
 #include <unistd.h>
 
+#include "seat/session.h"
+
 #include "cursor/cursor.h"
 #include "cursor/xcursor.h"
 #include "cursor/fallback-cursor.h"
@@ -15,10 +17,6 @@
 
 extern struct chrm_cursor_impl hw_impl;
 
-static int cursor_write(struct chrm_cursor *cur, void *buffer, size_t size) {
-  return cur->impl->write(cur, buffer, size, cur->impl->data);
-}
-
 static int readline(FILE *f, char *buf, size_t size) {
   size_t i = 0;
   while ((buf[i++] = getc(f)) != '\n' && i < size)
@@ -28,8 +26,6 @@ static int readline(FILE *f, char *buf, size_t size) {
 }
 
 static uint32_t read_cursor_dir(struct chrm_cursor *cur, const char *path, const char *name) {
-  chrm_log(CHRM_LOG_DEBUG, "reading %s/%s", path, name);
-
   uint32_t shapes = 0;
   char cursors_dir[256];
 
@@ -153,12 +149,13 @@ static int load_cursor_theme(struct chrm_cursor *cur, const char *theme) {
   }
   chrm_log(CHRM_LOG_DEBUG, "'%s' was not found in %s", theme, default_dir);
 
-  chrm_log(CHRM_LOG_WARNING, "'%s' cursor theme was not found anywhere. fallback cursor will be used", theme);
+  chrm_log(CHRM_LOG_WARNING, "'%s' cursor theme was not found anywhere. fallback cursor will be used instead", theme);
   cur->shapes |= ENUM_FLAG(CHRM_CURSOR_DEFAULT);
   cur->size = FALLBACK_CURSOR_WIDTH;
   return 0;
 
 out:
+  chrm_log(CHRM_LOG_DEBUG, "'%s' was found in %s", theme, cur->dir);
   snprintf(cur->theme, sizeof(cur->theme), "%s", theme);
   cur->shapes = shapes;
   return 0;
@@ -180,6 +177,18 @@ static void unset_timer(int fd) {
   t.it_interval.tv_sec  = 0;
   t.it_interval.tv_nsec = 0;
   timerfd_settime(fd, 0, &t, NULL);
+}
+
+static int session_enable(struct chrm_session *session, void *userdata) {
+  struct chrm_cursor *cur = userdata;
+  cur->session.away = 0;
+  return 0;
+}
+
+static int session_disable(struct chrm_session *session, void *userdata) {
+  struct chrm_cursor *cur = userdata;
+  cur->session.away = 1;
+  return 0;
 }
 
 static int load_fallback_cursor(struct chrm_cursor *cur) {
@@ -211,6 +220,11 @@ static int load_fallback_cursor(struct chrm_cursor *cur) {
   return 0;
 }
 
+static int cursor_write(struct chrm_cursor *cur, void *buffer, size_t size) {
+  if (cur->session.away) return 0;
+  return cur->impl->write(cur, buffer, size, cur->impl->data);
+}
+
 CHRM_EVENT_CALLBACK on_frame_swap(struct chrm_event_loop *loop, int fd, void *userdata) {
   struct chrm_cursor *cur = userdata;
   cur->frame = cur->frame->next;
@@ -227,6 +241,7 @@ CHRM_EVENT_CALLBACK on_frame_swap(struct chrm_event_loop *loop, int fd, void *us
 }
 
 int chrm_cursor_load(struct chrm_cursor *cur, const char *theme, size_t size) {
+  if (cur->session.away) return 0;
   cur->size = size;
 
   if (cur->impl->create(cur, &cur->impl->data, cur->impl->userdata)) {
@@ -262,9 +277,6 @@ int chrm_cursor_set_shape(struct chrm_cursor *cur, enum chrm_cursor_shape shape)
     chrm_log(CHRM_LOG_WARNING, "can't set specified shape. '%s' shape isn't available", str_cursor_shape(shape));
     return 0;
   }
-
-  // no point in setting the same shape
-  if (cur->shape == shape) return 0;
 
   cur->shape = shape;
 
@@ -312,10 +324,12 @@ error:
 }
 
 int chrm_cursor_move(struct chrm_cursor *cur, double x, double y) {
+  if (cur->session.away) return 0;
   return cur->impl->move(cur, x, y, cur->impl->data);
 }
 
 int chrm_cursor_hide(struct chrm_cursor *cur) {
+  if (cur->session.away) return 0;
   if (cur->res) { 
     chrm_event_loop_del(cur->loop, cur->res);
     cur->res = NULL;
@@ -324,7 +338,9 @@ int chrm_cursor_hide(struct chrm_cursor *cur) {
   return cur->impl->hide(cur, cur->impl->data);
 }
 
-struct chrm_cursor *chrm_cursor_init(struct chrm_output_manager *mgr, struct chrm_event_loop *loop) {
+struct chrm_cursor *chrm_cursor_init(struct chrm_output_manager *mgr,
+                                     struct chrm_session *session,
+                                     struct chrm_event_loop *loop) {
   struct chrm_cursor *cur = calloc(1, sizeof(*cur));
   if (!cur) {
     chrm_log_errno(CHRM_LOG_ERROR, "failed to allocate chrm_cursor");
@@ -335,6 +351,10 @@ struct chrm_cursor *chrm_cursor_init(struct chrm_output_manager *mgr, struct chr
   assert(cur->output);
 
   cur->loop = loop;
+
+  cur->session.events.enable = session_enable;
+  cur->session.events.disable = session_disable;
+  chrm_session_listen(session, &cur->session.events, cur);
 
 	char *cursor_type = getenv("CHARM_HARDWARE_CURSOR");
   if (cursor_type) {
@@ -347,7 +367,7 @@ struct chrm_cursor *chrm_cursor_init(struct chrm_output_manager *mgr, struct chr
   } else {
 hw:
     cur->impl = &hw_impl;
-    cur->impl->userdata = mgr->renderer;
+    cur->impl->userdata = mgr;
   }
 
   return cur;

@@ -7,7 +7,7 @@
 #include "wayland/proto/linux-drm-syncobj-v1.h"
 #include "wayland/proto/presentation-time.h"
 
-#include "seat/session/session.h"
+#include "seat/session.h"
 
 #include "util/event_loop.h"
 #include "util/list.h"
@@ -68,6 +68,7 @@ struct chrm_output {
   struct chrm_drm_sync_object *timeline;
   uint64_t timeline_point;
 
+
   chrm_list *cb; // struct chrm_callback *
 };
 
@@ -81,14 +82,25 @@ struct chrm_output_events {
 };
 
 struct chrm_output_manager {
-  int drm_fd;
   struct chrm_renderer *renderer;
   chrm_list *outputs; // struct chrm_output *
+                        
+  struct chrm_session_device *primary;
+  // render node can be accessed by anyone and anytime so we dont need to open
+  // it via our session
+  int render_fd;
                      
   struct chrm_output_events wl_surface_frames;
   struct chrm_output_events ext_image_copy_capture_frames;
   struct chrm_output_events wp_presentation_feedback;
   struct chrm_output_events wl_buffer_released;
+
+  struct {
+    struct chrm_session *session;
+    int away;
+    struct chrm_session_events events;
+  } session;
+
 
   struct wl_surface wl_surface;
   struct wp_presentation wp_presentation;
@@ -101,6 +113,8 @@ void chrm_output_manager_free(struct chrm_output_manager *mgr);
 int  chrm_output_set_mode(struct chrm_output_manager *mgr, struct chrm_output *output, struct chrm_output_mode *mode);
 int  chrm_output_commit(struct chrm_output_manager *mgr, struct chrm_output *output);
 int  chrm_output_try_scanout(struct chrm_output_manager *mgr, struct chrm_output *output, struct chrm_dmabuf *buf);
-struct chrm_callback *chrm_output_listen(struct chrm_output *output, struct chrm_output_events *listeners, void *userdata);
+struct chrm_callback *chrm_output_listen(struct chrm_output *output,
+                                         struct chrm_output_events *events,
+                                         void *userdata);
 
 #endif

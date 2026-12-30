@@ -11,21 +11,23 @@
 
 void chrm_gbm_buffer_destroy(struct chrm_gbm_buffer *buf) {
   if (buf->fb_id) drmModeRmFB(buf->drm_fd, buf->fb_id);
+  if (buf->bo) gbm_bo_destroy(buf->bo);
 }
 
-int chrm_gbm_buffer_create(int drm_fd,
-                           struct gbm_device *gbm_device,
+int chrm_gbm_buffer_create_fb(int drm_fd, struct gbm_device *gbm_device,
+                           uint32_t gbm_bo_flags, uint32_t format,
                            struct chrm_gbm_buffer *buf, uint32_t width,
                            uint32_t height) {
   buf->drm_fd = drm_fd;
-  buf->drm_format = DRM_FORMAT_XRGB8888;
+  buf->format = format;
 
-  struct gbm_bo *gbm_bo = gbm_bo_create(gbm_device, width, height, buf->drm_format, GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING);
+  struct gbm_bo *gbm_bo = gbm_bo_create(gbm_device, width, height, buf->format, gbm_bo_flags);
   if (!gbm_bo) {
     chrm_log_errno(CHRM_LOG_ERROR, "gbm_bo_create failed");
     chrm_gbm_buffer_destroy(buf);
     return -1;
   }
+  buf->bo = gbm_bo;
 
   uint32_t handles[MAX_PLANES] = {0};
   uint32_t pitches[MAX_PLANES] = {0};
@@ -35,7 +37,7 @@ int chrm_gbm_buffer_create(int drm_fd,
   struct chrm_dmabuf_params *params = &buf->params;
   params->width = width;
   params->height = height;
-  params->drm_format = buf->drm_format;
+  params->drm_format = buf->format;
   params->modifier = gbm_bo_get_modifier(gbm_bo);
   params->n_planes = gbm_bo_get_plane_count(gbm_bo);
 
@@ -45,7 +47,12 @@ int chrm_gbm_buffer_create(int drm_fd,
     plane->stride = gbm_bo_get_stride(gbm_bo);
     plane->offset = gbm_bo_get_offset(gbm_bo, i);
 
-    handles[i] = gbm_bo_get_handle(gbm_bo).u32;
+    // gbm_bo_get_handle won't work here because gbm_bo was created using
+    // gbm_device which uses render node fd, but handles will be handed to drmModeAddFB2* which uses
+    // primary node fd. so we have to convert plane fd from render node table,
+    // to a handle in primary node table
+    drmPrimeFDToHandle(drm_fd, plane->fd, &handles[i]);
+
     pitches[i] = plane->stride;
     offsets[i] = plane->offset;
     modifier[i] = params->modifier;
@@ -53,10 +60,10 @@ int chrm_gbm_buffer_create(int drm_fd,
 
   int ret;
   if (params->modifier == DRM_FORMAT_MOD_INVALID || params->modifier == DRM_FORMAT_MOD_NONE) {
-    ret = drmModeAddFB2(drm_fd, width, height, buf->drm_format,
+    ret = drmModeAddFB2(drm_fd, width, height, buf->format,
                         handles, pitches, offsets, &buf->fb_id, 0);
   } else {
-    ret = drmModeAddFB2WithModifiers(drm_fd, width, height, buf->drm_format, handles,
+    ret = drmModeAddFB2WithModifiers(drm_fd, width, height, buf->format, handles,
                                    pitches, offsets, modifier, &buf->fb_id,
                                    DRM_MODE_FB_MODIFIERS);
   }
@@ -64,13 +71,29 @@ int chrm_gbm_buffer_create(int drm_fd,
   if (ret < 0) {
     chrm_log_errno(CHRM_LOG_ERROR, 
         "drmModeAddFB2%s(format=0x%"PRIX32", modifier=0x%"PRIX64") failed",
-        params->modifier == DRM_FORMAT_MOD_INVALID ? "" : "withModifiers", buf->drm_format, modifier[0]);
+        params->modifier == DRM_FORMAT_MOD_INVALID || params->modifier == DRM_FORMAT_MOD_NONE ? "" : "withModifiers", buf->format, modifier[0]);
 
     goto out;
   }
 
 out:
-  gbm_bo_destroy(gbm_bo);
   if (ret < 0) chrm_gbm_buffer_destroy(buf);
   return ret;
+}
+
+int chrm_gbm_buffer_create2(int drm_fd, struct gbm_device *gbm_device,
+                           uint32_t gbm_bo_flags, uint32_t format,
+                           struct chrm_gbm_buffer *buf, uint32_t width,
+                           uint32_t height) {
+  buf->drm_fd = drm_fd;
+  buf->format = format;
+
+  struct gbm_bo *gbm_bo = gbm_bo_create(gbm_device, width, height, buf->format, gbm_bo_flags);
+  if (!gbm_bo) {
+    chrm_log_errno(CHRM_LOG_ERROR, "gbm_bo_create failed");
+    chrm_gbm_buffer_destroy(buf);
+    return -1;
+  }
+  buf->bo = gbm_bo;
+  return 0;
 }

@@ -1,8 +1,9 @@
-#include <unistd.h>
-#include <fcntl.h>
 #include <assert.h>
-#include <sys/stat.h>
+#include <fcntl.h>
 #include <inttypes.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "output/drm/drm.h"
 #include "output/drm/syncobj.h"
@@ -10,8 +11,6 @@
 
 #include "render/types.h"
 #include "output/output.h"
-
-// #include "render/framebuffer.h"
 
 #include "util/log.h"
 #include "util/helpers.h"

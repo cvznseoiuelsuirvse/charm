@@ -31,7 +31,7 @@ struct chrm_vulkan_device {
 };
 
 struct chrm_vulkan {
-  int drm_fd;
+  int render_fd;
 
   VkCommandPool cmd_pool;
 

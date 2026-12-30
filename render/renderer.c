@@ -28,12 +28,16 @@ struct chrm_renderer_impl vk_impl = {};
 static void defer_dma(void *data, void *userdata) {
   struct chrm_renderer *renderer = userdata;
   struct chrm_dmabuf *buf = data;
-  chrm_unref(data);
 
   if (buf->acquire_tl) chrm_unref(buf->acquire_tl);
   if (buf->release_tl) chrm_unref(buf->release_tl);
 
   renderer->api->destroy_texture_dmabuf(renderer->api_data, buf);
+
+  for (uint32_t i = 0; i < buf->params.n_planes; i++) {
+    close(buf->params.planes[i].fd);
+    buf->params.planes[i].fd = -1;
+  }
 
   chrm_log(CHRM_LOG_DEBUG, "DMA %p destroyed", buf);
 }
@@ -41,7 +45,6 @@ static void defer_dma(void *data, void *userdata) {
 static void defer_shm(void *data, void *userdata) {
   struct chrm_renderer *renderer = userdata;
   struct chrm_rawbuf *buf = data;
-  chrm_unref(data);
 
   renderer->api->destroy_texture_rawbuf(renderer->api_data, buf);
 
@@ -103,7 +106,7 @@ static int on_zwp_linux_dmabuf_v1_get_default_feedback(struct chrm_wl_connection
   struct chrm_wl_object *feedback = chrm_wl_object_get(conn, args[1].n);
 
   dev_t drm_dev_id;
-  if (get_rdev(renderer->drm_fd, &drm_dev_id) == -1)  {
+  if (get_rdev(renderer->render_fd, &drm_dev_id) == -1)  {
     chrm_log_errno(CHRM_LOG_ERROR, "failed to get drm rdev"); 
     return 1;
   }
@@ -266,8 +269,8 @@ size_t chrm_renderer_query_formats(struct chrm_renderer *renderer, struct chrm_f
 }
 
 struct chrm_gbm_buffer *chrm_renderer_create_framebuffer(
-    struct chrm_renderer *renderer, uint32_t width, int32_t height) {
-  return renderer->api->create_framebuffer(renderer->api_data, renderer->drm_fd,
+    struct chrm_renderer *renderer, int drm_fd, uint32_t width, int32_t height) {
+  return renderer->api->create_framebuffer(renderer->api_data, drm_fd,
                                            renderer->gbm_device, width, height);
 }
 
@@ -284,19 +287,18 @@ void chrm_renderer_read_pixels_into_raw(struct chrm_renderer *renderer,
 }
 
 
-struct chrm_renderer *chrm_renderer_init(int drm_fd) {
+struct chrm_renderer *chrm_renderer_init(int render_fd) {
   struct chrm_renderer *renderer = calloc(1, sizeof(struct chrm_renderer));
   if (!renderer) 
     return NULL;
 
-  renderer->gbm_device = gbm_create_device(drm_fd);
+  renderer->gbm_device = gbm_create_device(render_fd);
   if (!renderer->gbm_device) {
     chrm_log_errno(CHRM_LOG_ERROR, "failed to create gbm device");
     goto error;
   }
 
-
-  renderer->drm_fd = drm_fd;
+  renderer->render_fd = render_fd;
 
   char *backend_type = getenv("CHARM_RENDERER");
   if (!backend_type || STREQ(backend_type, "opengl")) {

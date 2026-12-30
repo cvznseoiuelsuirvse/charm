@@ -36,7 +36,7 @@
 
 #include "render/renderer.h"
 
-#include "seat/session/session.h"
+#include "seat/session.h"
 
 #include "util/event_loop.h"
 #include "util/helpers.h"
@@ -62,6 +62,7 @@
     if (client->mapped && (client->tag & _tag))
 
 #define check_init(t, ret, out_label)                                          \
+  chrm_log(CHRM_LOG_DEBUG, "initializing " #t); \
   if ((t) == NULL) {                                                           \
     (ret) = 1;                                                                 \
     chrm_log(CHRM_LOG_ERROR, "failed to initialize " #t);                            \
@@ -175,6 +176,7 @@ struct {
   struct chrm_event_loop *loop;
   struct chrm_wl_display *display;
   struct chrm_session *session;
+  struct chrm_input *input;
   struct chrm_output_manager *mgr;
   struct chrm_renderer *renderer;
   struct chrm_scene *scene;
@@ -289,12 +291,14 @@ struct chrm_wl_surface *wl_surface_from_node(struct chrm_scene_node *node);
 struct chrm_xdg_popup *xdg_popup_from_surface(struct chrm_wl_surface *surface);
 void dismiss_popup_tree(struct chrm_xdg_popup *topmost);
 void set_background(struct monitor *mon, struct chrm_output_mode *mode);
-void cursor_lock(struct chrm_cursor *cur, double x, double y);
-void cursor_unlock(struct chrm_cursor *cur);
+void cursor_lock(struct chrm_cursor *cur);
+void cursor_unlock(struct chrm_cursor *cur, enum chrm_cursor_shape shape);
 void cursor_move(struct chrm_cursor *cur, double x, double y);
 int count_in_tag(uint32_t tag);
 int count_tiled();
 void calc_tile_layout(struct monitor *mon, struct tile_layout *layout);
+int input_open_restricted(const char *path, int flags, void *userdata);
+void input_close_restricted(int fd, void *userdata);
 struct chrm_wl_data_offer *advertise_drag(struct chrm_window *window, struct chrm_wl_object *data_device);
 void advertise_selection(struct chrm_wl_object *data_device);
 void advertise_selection_ext(struct chrm_wl_object *data_control_device);
@@ -481,19 +485,26 @@ void set_background(struct monitor *mon, struct chrm_output_mode *mode) {
   chrm_scene_add_rect(charm.scene, background);
 }
 
-void cursor_lock(struct chrm_cursor *cur, double x, double y) {
+void cursor_lock(struct chrm_cursor *cur) {
   charm.pointer.locked = 1;
   charm.pointer.hidden = 1;
   chrm_cursor_hide(cur);
-  cursor_move(cur, x, y);
   zwp_locked_pointer_v1_locked(charm.pointer.locked_ptr->obj->conn, charm.pointer.locked_ptr->obj->id);
 }
 
-void cursor_unlock(struct chrm_cursor *cur) {
-  charm.pointer.locked = 0;
+void cursor_unlock(struct chrm_cursor *cur, enum chrm_cursor_shape shape) {
+  chrm_log(CHRM_LOG_INFO, "cursor unlocked");
   charm.pointer.hidden = 0;
-  chrm_cursor_set_shape(cur, cur->shape);
-  zwp_locked_pointer_v1_unlocked(charm.pointer.locked_ptr->obj->conn, charm.pointer.locked_ptr->obj->id);
+  chrm_cursor_set_shape(cur, shape);
+
+  cursor_move(cur, (double)charm.focused_mon->output->current_mode->width / 2,
+              (double)charm.focused_mon->output->current_mode->height / 2);
+
+  charm.pointer.locked = 0;
+
+  if (charm.pointer.locked_ptr->lifeteime == ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_ONESHOT)
+    charm.pointer.locked_ptr = NULL;
+
 }
 
 void cursor_move(struct chrm_cursor *cur, double x, double y) {
@@ -632,6 +643,24 @@ void calc_tile_layout(struct monitor *mon, struct tile_layout *layout) {
 
   layout->stack.x = layout->master.x + layout->master.width + gap;
   layout->stack.width = layout->width - layout->master.width - gap;
+}
+
+int input_open_restricted(const char *path, int flags, void *userdata) {
+  struct chrm_session *session = userdata;
+  struct chrm_session_device *dev = chrm_session_device_open(session, path);
+  if (!dev) return -1;
+  return dev->fd;
+}
+
+void input_close_restricted(int fd, void *userdata) {
+  struct chrm_session *session = userdata;
+  struct chrm_session_device *dev;
+  chrm_list_for_each(session->devices, dev) {
+    if (dev->fd == fd) {
+      chrm_session_device_close(session, dev);
+      break;
+    }
+  }
 }
 
 struct chrm_wl_data_offer *advertise_drag(struct chrm_window *window, struct chrm_wl_object *wl_data_device) {
@@ -979,10 +1008,9 @@ void client_unfocus(struct client *client) {
   }
 
   if (charm.pointer.locked_ptr && client->conn == charm.pointer.locked_ptr->obj->conn) {
-    cursor_unlock(charm.pointer.cur);
-
-    if (charm.pointer.locked_ptr->lifeteime == ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_ONESHOT)
-      charm.pointer.locked_ptr = NULL;
+    cursor_unlock(charm.pointer.cur, charm.pointer.cur->shape);
+    zwp_locked_pointer_v1_unlocked(charm.pointer.locked_ptr->obj->conn,
+                                   charm.pointer.locked_ptr->obj->id);
   }
 
   charm.focused_client = NULL;
@@ -1259,14 +1287,12 @@ void on_mouse_motion(struct chrm_input_mouse_event *event, void *userdata) {
 
   if (locked_ptr && !charm.pointer.locked) {
     struct chrm_wl_region_rect *lock_rect = &charm.pointer.locked_ptr->active.region;
-    chrm_log(CHRM_LOG_DEBUG, "LOCKED : x=%d y=%d w=%d h=%d", lock_rect->x,
+    chrm_log(CHRM_LOG_INFO, "LOCKED : x=%d y=%d w=%d h=%d", lock_rect->x,
              lock_rect->y, lock_rect->width, lock_rect->height);
 
     if (CURSOR_INSIDE(new_x, new_y, lock_rect->x, lock_rect->y,
                                   lock_rect->width, lock_rect->height)) {
-      cursor_lock(charm.pointer.cur,
-                  chrm_wl_fixed_to_double(locked_ptr->active.hint_x),
-                  chrm_wl_fixed_to_double(locked_ptr->active.hint_y));
+      cursor_lock(charm.pointer.cur);
       return;
     }
   }
@@ -1613,13 +1639,13 @@ int on_xdg_toplevel_set_fullscreen(struct chrm_wl_connection *conn, chrm_wl_args
 }
 
 int on_xdg_toplevel_move(struct chrm_wl_connection *conn, chrm_wl_args args, void *userdata) {
-  chrm_input_add_combo(charm.session->input, 0, 0,
+  chrm_input_add_combo(charm.input, 0, 0,
                             charm.seat->ptr_state.button,
                             (chrm_input_combo_handler)client_move, NULL);
   return 0;
 }
 int on_xdg_toplevel_resize(struct chrm_wl_connection *conn, chrm_wl_args args, void *userdata) {
-  chrm_input_add_combo(charm.session->input, 0, 0,
+  chrm_input_add_combo(charm.input, 0, 0,
                             charm.seat->ptr_state.button,
                             (chrm_input_combo_handler)client_resize, NULL);
   return 0;
@@ -1880,8 +1906,8 @@ int on_wp_cursor_shape_device_v1_set_shape(struct chrm_wl_connection *conn, chrm
   chrm_wl_uint last_enter_serial = shape_dev->wl_pointer->serials[CHRM_WL_POINTER_SERIAL_ENTER];
 
   if (serial == last_enter_serial) {
-    chrm_cursor_set_shape(charm.pointer.cur, (enum chrm_cursor_shape)shape_dev->shape);
     charm.pointer.hidden = 0;
+    chrm_cursor_set_shape(charm.pointer.cur, (enum chrm_cursor_shape)shape_dev->shape);
   }
 
   return 0;
@@ -1969,7 +1995,7 @@ int on_ext_image_copy_capture_manager_v1_create_session(struct chrm_wl_connectio
   ext_image_copy_capture_session_v1_shm_format(conn, session->obj->id, wl_format);
 
   dev_t drm_dev_id;
-  if (get_rdev(charm.renderer->drm_fd, &drm_dev_id) == -1)  {
+  if (get_rdev(charm.renderer->render_fd, &drm_dev_id) == -1)  {
     chrm_log_errno(CHRM_LOG_ERROR, "failed to get drm rdev"); 
     return 1;
   }
@@ -2027,7 +2053,7 @@ int on_zwp_confined_pointer_v1_destroy(struct chrm_wl_connection *conn, chrm_wl_
 int on_zwp_locked_pointer_v1_destroy(struct chrm_wl_connection *conn, chrm_wl_args args, void *userdata) {
   struct chrm_wl_object *self = chrm_wl_self(conn, args);
   if (charm.pointer.locked_ptr == self->data) {
-    cursor_unlock(charm.pointer.cur);
+    cursor_unlock(charm.pointer.cur, charm.pointer.cur->shape);
     charm.pointer.locked_ptr = NULL;
   }
   return 0;
@@ -2159,7 +2185,7 @@ void change_gap(void *cl, int done, bind_args *args) {
 }
 
 void switch_vt(void *cl, int done, bind_args *args) {
-  chrm_session_seat_switch_vt(charm.session->seat, args->i);
+  chrm_session_switch_vt(charm.session, args->i);
 }
 
 void client_move(void *cl, int done, bind_args *args) {
@@ -2191,7 +2217,7 @@ void client_move(void *cl, int done, bind_args *args) {
     chrm_cursor_set_shape(charm.pointer.cur, CHRM_CURSOR_GRAB);
   } else if (done) {
     chrm_cursor_set_shape(charm.pointer.cur, CHRM_CURSOR_DEFAULT);
-    if (!args) chrm_input_del_combo(charm.session->input, cl);
+    if (!args) chrm_input_del_combo(charm.input, cl);
   }
 
   charm.pointer.dragging = !done;
@@ -2230,7 +2256,7 @@ void client_resize(void *cl, int done, bind_args *args) {
     chrm_cursor_set_shape(charm.pointer.cur, CHRM_CURSOR_NWSE_RESIZE);
   } else if (done) {
     chrm_cursor_set_shape(charm.pointer.cur, CHRM_CURSOR_DEFAULT);
-    if (!args) chrm_input_del_combo(charm.session->input, cl);
+    if (!args) chrm_input_del_combo(charm.input, cl);
   }
   
   client_border_sync(client);
@@ -2711,12 +2737,23 @@ int main() {
   check_init(display, ret, out);
   charm.display = display;
 
+  struct chrm_session *session = chrm_session_init(loop);
+  check_init(session, ret, out);
+  charm.session = session;
+
   struct chrm_input_config input_config = {
     .accel_profile = accel_profile,
   };
-  struct chrm_session *session = chrm_session_init(loop, &input_config);
-  check_init(session, ret, out);
-  charm.session = session;
+
+  struct chrm_input_interface input_interface = {
+    .open_restricted = input_open_restricted,
+    .close_restricted = input_close_restricted,
+    .userdata = session,
+  };
+
+  struct chrm_input *input = chrm_input_init(session, &input_interface, &input_config);
+  check_init(input, ret, out);
+  charm.input = input;
 
   struct chrm_output_manager *mgr = chrm_output_manager_init(session, loop);
   check_init(mgr, ret, out);
@@ -2735,7 +2772,7 @@ int main() {
   charm.monitors = chrm_list_new();
   charm.layout = layouts[0];
 
-  struct chrm_cursor *cur = chrm_cursor_init(mgr, loop);
+  struct chrm_cursor *cur = chrm_cursor_init(mgr, session, loop);
   check_init(cur, ret, out);
   charm.pointer.cur = cur;
 
@@ -2791,12 +2828,12 @@ int main() {
           mon.x = cfg->x;
           mon.y = cfg->y;
 
-          chrm_log(CHRM_LOG_DEBUG, "config selected: %s x%.02f %dx%d@%dHz",
+          chrm_log(CHRM_LOG_DEBUG, "config selected: %s x%.02f %dx%d@%.3fHz",
                 cfg->name, mon.scale, mode->width, mode->height,
                 mode->refresh_rate);
 
           if (chrm_output_set_mode(mgr, output, mode)) {
-            chrm_log(CHRM_LOG_ERROR, "failed to set mode to %dx%d@%dHz",
+            chrm_log(CHRM_LOG_ERROR, "failed to set mode to %dx%d@%.3fHz",
                      mode->width, mode->height, mode->refresh_rate);
             goto out;
           }
@@ -2808,7 +2845,7 @@ int main() {
 
     assert(preferred);
     if (chrm_output_set_mode(mgr, output, preferred)) {
-      chrm_log(CHRM_LOG_ERROR, "failed to set mode to %dx%d@%dHz",
+      chrm_log(CHRM_LOG_ERROR, "failed to set mode to %dx%d@%.3fHz",
                preferred->width, preferred->height, preferred->refresh_rate);
       goto out;
     }
@@ -2827,7 +2864,7 @@ mode_iter_end:
     if (bar_create(m->output->current_mode, m->scale)) goto out;
   }
 
-  if (chrm_input_init_xkb_state(session->input, &xkb_rules) < 0) goto out;
+  if (chrm_input_init_xkb_state(input, &xkb_rules) < 0) goto out;
 
   struct chrm_input_events input_listener = {
     .mouse_motion = on_mouse_motion,
@@ -2835,22 +2872,22 @@ mode_iter_end:
     .mouse_scroll = on_mouse_scroll,
     .keyboard_key = on_keyboard_key,
   };
-  chrm_input_add_event_listener(session->input, &input_listener, NULL);
+  chrm_input_add_event_listener(input, &input_listener, NULL);
 
   for (size_t i = 0; i < LENGTH(keys); i++) {
     struct key_bind *b = &keys[i];
-    chrm_input_add_combo(session->input, b->modmask, b->keysym, 0, (chrm_input_combo_handler)b->handler, &b->args);
+    chrm_input_add_combo(input, b->modmask, b->keysym, 0, (chrm_input_combo_handler)b->handler, &b->args);
   }
 
   for (size_t i = 0; i < LENGTH(mouse); i++) {
     struct mouse_bind *b = &mouse[i];
-    chrm_input_add_combo(session->input, b->modmask, b->keysym, b->btn,
+    chrm_input_add_combo(input, b->modmask, b->keysym, b->btn,
                          (chrm_input_combo_handler)b->handler, &b->args);
   }
 
   charm.wl_seat.get_keyboard = on_wl_seat_get_keyboard;
   charm.wl_seat.get_pointer = on_wl_seat_get_pointer;
-  wl_seat_listen(&charm.wl_seat, session->input);
+  wl_seat_listen(&charm.wl_seat, input);
 
   charm.wl_compositor.create_surface = on_wl_compositor_surface_create;
   wl_compositor_listen(&charm.wl_compositor, NULL);
@@ -2953,6 +2990,9 @@ mode_iter_end:
   for (size_t i = 0; i < LENGTH(autostart); i++) {
     charm.pids[i] = spawn_proc(autostart[i]);;
   }
+
+  cursor_move(cur, (double)charm.focused_mon->output->current_mode->width / 2,
+              (double)charm.focused_mon->output->current_mode->height / 2);
 
   chrm_event_loop_add(loop, STDIN_FILENO, stdin_text, NULL, NULL);
 

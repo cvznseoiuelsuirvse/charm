@@ -6,15 +6,17 @@
 
 #include <stdint.h>
 	
-#define LILAC_MSG_ACK 			  	1
-#define LILAC_MSG_OPEN_SEAT 		2
-#define LILAC_MSG_CLOSE_SEAT 	3
-#define LILAC_MSG_OPEN_DEVICE 	4
-#define LILAC_MSG_CLOSE_DEVICE	5
-#define LILAC_MSG_ENABLE_SEAT 	6
-#define LILAC_MSG_DISABLE_SEAT	7
-#define LILAC_MSG_SWITCH_TO	  8
-#define LILAC_MSG_ERROR 			  0xFF
+#define LILAC_CLNT_OPEN_SEAT 		    1
+#define LILAC_CLNT_CLOSE_SEAT 	    2
+#define LILAC_CLNT_OPEN_DEVICE 	    3
+#define LILAC_CLNT_CLOSE_DEVICE	    4
+#define LILAC_CLNT_SWITCH_TO	      5
+#define LILAC_CLNT_DISABLE_SEAT     6
+#define LILAC_SERV_OPEN_DEVICE 	    3 << 2
+#define LILAC_SERV_CLOSE_DEVICE	    4 << 2
+#define LILAC_SERV_DISABLE_SEAT	    6 << 2
+#define LILAC_SERV_ENABLE_SEAT 	    7 << 2
+#define LILAC_MSG_ERROR 			      1 << 8
 
 #define LILAC_HEADER_SIZE		sizeof(struct lilac_msg_header)
 
@@ -29,6 +31,7 @@ struct lilac_msg {
 	int fd;
 };
 
+const char *op_to_string(int op);
 int sock_send(int fd, struct lilac_msg *params);
 int sock_recv(int fd, struct lilac_msg *params);
 int sock_send_recv(int fd, struct lilac_msg *msg, struct lilac_msg *resp);

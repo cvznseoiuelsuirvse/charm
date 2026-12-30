@@ -2,7 +2,7 @@
 #define CHARM_WAYLAND_SERVER_H
 
 #include "wayland/types.h"
-#include "util/map.h"
+#include "util/list.h"
 #include "util/bitmap.h"
 
 #define DISPATCH_PROTO_ERR  -1
@@ -45,7 +45,7 @@ struct chrm_wl_connection {
 
 	struct chrm_wl_display *display;
 	int 	         client_fd;
-	chrm_map      *objects;
+	chrm_list     *objects;
 	chrm_bitmap 	*client_id_pool;
 	chrm_bitmap 	*server_id_pool;
 

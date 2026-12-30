@@ -465,31 +465,39 @@ struct chrm_wl_object *chrm_wl_object_add(struct chrm_wl_connection *conn, chrm_
   new_object.id = id;
   chrm_log(CHRM_LOG_DEBUG, "add %s#%lu", interface->name, id);
 
-  return chrm_map_set(conn->objects, id, &new_object, sizeof(new_object));
+  return chrm_list_push(conn->objects, &new_object, sizeof(new_object));
 }
 
-inline struct chrm_wl_object *chrm_wl_object_get(struct chrm_wl_connection *conn, chrm_wl_object_id id) {
-  return chrm_map_get(conn->objects, id);
+struct chrm_wl_object *chrm_wl_object_get(struct chrm_wl_connection *conn, chrm_wl_object_id id) {
+  struct chrm_wl_object *o;
+  chrm_list_for_each(conn->objects, o)
+    if (o->id == id) return o;
+
+  return NULL;
 }
 
 int chrm_wl_object_del(struct chrm_wl_connection *conn, chrm_wl_object_id id) {
-  struct chrm_wl_object *o = chrm_map_get(conn->objects, id);
-  if (!o) return 1;
-  
-  chrm_log(CHRM_LOG_DEBUG, "del %s#%lu", o->iface->name, id);
-  if (o->data) {
-    chrm_unref(o->data);
+  struct chrm_wl_object *o;
+  chrm_list_for_each(conn->objects, o) {
+    if (o->id == id) {
+      chrm_log(CHRM_LOG_DEBUG, "del %s#%lu", o->iface->name, id);
+
+      if (o->data) chrm_unref(o->data);
+
+      chrm_list_remove(conn->objects, o);
+
+      if (id < 0xFF000000) {
+        wl_display_delete_id(conn, 1, id);
+        chrm_bitmap_unset(conn->client_id_pool, id - 1);
+      } else {
+        chrm_bitmap_unset(conn->server_id_pool, id - 0xFF000000);
+      }
+
+      return 0;
+    }
   }
 
-  chrm_map_remove(conn->objects, id);
-  if (id < 0xFF000000) {
-    wl_display_delete_id(conn, 1, id);
-    chrm_bitmap_unset(conn->client_id_pool, id - 1);
-  } else {
-    chrm_bitmap_unset(conn->server_id_pool, id - 0xFF000000);
-  }
-
-  return 0;
+  return 1;
 }
 
 struct chrm_wl_connection *chrm_wl_connection_init(int client_fd, struct chrm_wl_display *display) {
@@ -499,7 +507,7 @@ struct chrm_wl_connection *chrm_wl_connection_init(int client_fd, struct chrm_wl
     return NULL;
   }
 
-  conn->objects = chrm_map_new(1024);
+  conn->objects = chrm_list_new();
   conn->client_id_pool = chrm_bitmap_new(1024 * 4);
   conn->server_id_pool = chrm_bitmap_new(1024 * 4);
   conn->client_fd = client_fd;
@@ -515,44 +523,36 @@ struct chrm_wl_display *chrm_wl_connection_get_display(struct chrm_wl_connection
   return conn->display;
 }
 
-struct chrm_map *chrm_wl_connection_get_objects(struct chrm_wl_connection *conn) {
-  return conn->objects;
-}
-
 int chrm_wl_connection_free(struct chrm_wl_connection *conn) {
-  for (int i = conn->objects->size - 1; i >= 0; i--) {
-    struct chrm_map_pair *mp = conn->objects->pairs[i];
+  struct chrm_list_node *n = conn->objects->tail;
 
-    while (mp) {
-      struct chrm_map_pair *next = mp->next;
-      struct chrm_wl_object *object = mp->value;
+  while (n) {
+    struct chrm_wl_object *object = n->data;
+    n = n->prev;
 
-      chrm_log(CHRM_LOG_DEBUG, "(%p) destroying %s#%lu object. data=%p", conn,
-            object->iface->name, object->id, object->data);
+    chrm_log(CHRM_LOG_DEBUG, "(%p) destroying %s#%lu object. data=%p", conn,
+          object->iface->name, object->id, object->data);
 
-      if (object->iface->destructor_request >= 0) {
-        chrm_wl_arg arg = {.o = object->id};
-        int handlers_called = 0;
-        handle_request(conn, object, &arg, object->iface->destructor_request, &handlers_called);
-        if (!((USER_HANDLER_D | IMPLEMENTATION_HANDLER) & handlers_called)) {
-          chrm_log(CHRM_LOG_DEBUG, "no destructor for %s", object->iface->name);
-          goto unref;
-        }
+    if (object->iface->destructor_request >= 0) {
+      chrm_wl_arg arg = {.o = object->id};
+      int handlers_called = 0;
+      handle_request(conn, object, &arg, object->iface->destructor_request, &handlers_called);
 
-        goto iter_end;
+      if (!((USER_HANDLER_D | IMPLEMENTATION_HANDLER) & handlers_called)) {
+        chrm_log(CHRM_LOG_DEBUG, "no destructor for %s", object->iface->name);
+        goto unref;
       }
+
+      continue;
+    } 
 
 unref:
-      if (object->data) {
-        chrm_unref(object->data);
-      }
-
-iter_end:
-      mp = next;
+    if (object->data) {
+      chrm_unref(object->data);
     }
   }
 
-  chrm_map_destroy(conn->objects);
+  chrm_list_destroy(conn->objects);
 
   chrm_bitmap_destroy(conn->client_id_pool);
   chrm_bitmap_destroy(conn->server_id_pool);

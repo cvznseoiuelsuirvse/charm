@@ -10,24 +10,28 @@
 #include "sock.h"
 #include "util/log.h"
 
-static const char *op_to_string(int op) {
+const char *op_to_string(int op) {
   switch (op) {
-  case LILAC_MSG_ACK:
-    return "LILAC_MSG_ACK";
-  case LILAC_MSG_OPEN_SEAT:
-    return "LILAC_MSG_OPEN_SEAT";
-  case LILAC_MSG_CLOSE_SEAT:
-    return "LILAC_MSG_CLOSE_SEAT";
-  case LILAC_MSG_OPEN_DEVICE:
-    return "LILAC_MSG_OPEN_DEVICE";
-  case LILAC_MSG_CLOSE_DEVICE:
-    return "LILAC_MSG_CLOSE_DEVICE";
-  case LILAC_MSG_ENABLE_SEAT:
-    return "LILAC_MSG_ENABLE_SEAT";
-  case LILAC_MSG_DISABLE_SEAT:
-    return "LILAC_MSG_DISABLE_SEAT";
-  case LILAC_MSG_SWITCH_TO:
-    return "LILAC_MSG_SWITCH_TO";
+  case LILAC_CLNT_OPEN_SEAT:
+    return "LILAC_CLNT_OPEN_SEAT";
+  case LILAC_CLNT_CLOSE_SEAT:
+    return "LILAC_CLNT_CLOSE_SEAT";
+  case LILAC_CLNT_OPEN_DEVICE:
+    return "LILAC_CLNT_OPEN_DEVICE";
+  case LILAC_CLNT_CLOSE_DEVICE:
+    return "LILAC_CLNT_CLOSE_DEVICE";
+  case LILAC_CLNT_SWITCH_TO:
+    return "LILAC_CLNT_SWITCH_TO";
+  case LILAC_CLNT_DISABLE_SEAT:
+    return "LILAC_CLNT_DISABLE_SEAT";
+  case LILAC_SERV_OPEN_DEVICE:
+    return "LILAC_SERV_OPEN_DEVICE";
+  case LILAC_SERV_CLOSE_DEVICE:
+    return "LILAC_SERV_CLOSE_DEVICE";
+  case LILAC_SERV_DISABLE_SEAT:
+    return "LILAC_SERV_DISABLE_SEAT";
+  case LILAC_SERV_ENABLE_SEAT:
+    return "LILAC_SERV_ENABLE_SEAT";
   case LILAC_MSG_ERROR:
     return "LILAC_MSG_ERROR";
   default:
@@ -39,7 +43,7 @@ static const char *op_to_string(int op) {
 int sock_send(int fd, struct lilac_msg *msg) {
   struct lilac_msg_header header = msg->header;
   size_t buffer_size = LILAC_HEADER_SIZE + header.body_size;
-  chrm_log(CHRM_LOG_DEBUG, "-> %s", op_to_string(msg->header.op));
+  chrm_log(CHRM_LOG_DEBUG, "SEND %s", op_to_string(msg->header.op));
 
   if (msg->fd > 0) {
     struct msghdr m;
@@ -88,7 +92,7 @@ int sock_recv(int fd, struct lilac_msg *msg) {
   }
 
   assert(msg->header.body_size <= sizeof(msg->body));
-  chrm_log(CHRM_LOG_DEBUG, "<- %s", op_to_string(msg->header.op));
+  chrm_log(CHRM_LOG_DEBUG, "RECV %s", op_to_string(msg->header.op));
   return n;
   
 }

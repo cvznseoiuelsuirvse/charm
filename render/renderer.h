@@ -8,7 +8,8 @@
 #include "wayland/proto/linux-dmabuf-v1.h"
 
 struct chrm_renderer {
-  int drm_fd;
+  int primary_fd;
+  int render_fd;
   struct gbm_device *gbm_device;
 
   struct {
@@ -50,7 +51,7 @@ struct chrm_renderer_impl {
                                int32_t, uint32_t, uint32_t, uint32_t, void *);
 };
 
-struct chrm_renderer *chrm_renderer_init(int drm_fd);
+struct chrm_renderer *chrm_renderer_init(int render_fd);
 void chrm_renderer_free(struct chrm_renderer *renderer);
 int chrm_renderer_create_format_table(struct chrm_renderer *renderer);
 
@@ -69,7 +70,7 @@ void chrm_renderer_destroy_texture_dmabuf(struct chrm_renderer *renderer, struct
 struct chrm_rawbuf *chrm_renderer_texture_from_rawbuf(struct chrm_renderer *renderer, struct chrm_rawbuf_params *params);
 void chrm_renderer_destroy_texture_rawbuf(struct chrm_renderer *renderer, struct chrm_rawbuf *buf);
 
-struct chrm_gbm_buffer *chrm_renderer_create_framebuffer(struct chrm_renderer *renderer, uint32_t width, int32_t height);
+struct chrm_gbm_buffer *chrm_renderer_create_framebuffer(struct chrm_renderer *renderer, int drm_fd, uint32_t width, int32_t height);
 void chrm_renderer_destroy_framebuffer(struct chrm_renderer *renderer, struct chrm_gbm_buffer *buf);
 void chrm_renderer_read_pixels_into_raw(struct chrm_renderer *renderer,
                                         struct chrm_gbm_buffer *src,
