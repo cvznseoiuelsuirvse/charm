@@ -49,4 +49,6 @@ dwm/dwl-like tiling: tags, layouts, borders, bar
 ### Fonts
 - fontconfig replacement: XML parser for fonts.conf, font lookup and matching (FreeType is used only for rasterizing).
 
-![preview](screen.png)
+## Preview
+![preview1](screen.png)
+![preview2](screen2.png)

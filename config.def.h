@@ -9,6 +9,8 @@
       .u = 1 << (n - 1)                                                        \
     }                                                                          \
   }
+#define VT(n)                                                                  \
+  {CHRM_KEYBOARD_MOD_CTRL | CHRM_KEYBOARD_MOD_ALT, XKB_KEY_XF86Switch_VT_##n, switch_vt, {.i = n}}
 
 #define COLOR_TO_BYTES(n)                                                      \
   {                                                                            \
@@ -18,16 +20,13 @@
       ((n >> 0) & 0xff),                                                       \
   }
 
-#define MOUSE_DRAG(func) 1, .drag_handler=func
-#define MOUSE_CLICK(func) 0, .handler=func
-
 static const uint32_t tags = 5;
 static const char *tag_lables[] = {"1", "2", "3", "4", "5"};
 
-static uint32_t gap = 5;
-static uint32_t border_width = 1;
+static int gap = 0;
+static int border_width = 1;
 
-static const char *cursor_theme   = "default";
+static const char *cursor_theme = "default";
 static const uint32_t cursor_size = 32;
 
 #define BG_UNFOCUS     0x000000ff 
@@ -74,11 +73,12 @@ static const uint32_t border_active[4]    = COLOR_TO_BYTES(BORDER_FOCUS);
 static const uint32_t border_inactive[4]  = COLOR_TO_BYTES(BORDER_UNFOCUS);
 static const uint32_t border_urgent[4]    = COLOR_TO_BYTES(BORDER_URGENT);
 
-static float    mfact   = 0.5f;
+static float mfact      = 0.5f;
 static uint32_t nmaster = 1;
 
+// libinput
 static enum libinput_config_accel_profile accel_profile = LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT;
-static const uint32_t keyboard_repeat_rate  = 50;
+static const uint32_t keyboard_repeat_rate =  50;
 static const uint32_t keyboard_repeat_delay = 300;
 
 static struct xkb_rule_names xkb_rules = {
@@ -86,51 +86,65 @@ static struct xkb_rule_names xkb_rules = {
     .options = "grp:toggle,caps:escape",
 };
 
-static struct monitor_config monitors[] = {};
+static struct monitor_config monitors[] = {
+  {NULL,     1.0f, 0, 0, 2560, 1600, 165},
+};
+
 static const char *autostart[] = {
-  // "swaybg -i ~/img.png",
+  "dunst",
 };
 
 static struct layout layouts[] = {
-	{tile, "//"},
-	{zoom, "\\/"},
+	{tile,    "tile"},
+	{monocle, "mono"},
 };
 
-#define TERM "alacritty"
-#define MENU "bemenu-run"
+#define TERMINAL "alacritty"
+#define BROWSER  "librewolf"
+#define MENU     "bemenu-run"
 
 static struct key_bind keys[] = {
-	{LEADER,                        XKB_KEY_q,          quit, 			       {}},
-	{LEADER,                        XKB_KEY_Return, 	  spawn, 	           {.s = TERM}},
-	{LEADER,                        XKB_KEY_p, 	        spawn, 	           {.s = MENU}},
-	{LEADER,                        XKB_KEY_x, 	  	    window_kill,	     {}},
-	{LEADER,                        XKB_KEY_j, 	  	    move_focus,        {.i = 1}},
-	{LEADER,                        XKB_KEY_k, 	  	    move_focus,        {.i = -1}},
-  {LEADER | CHRM_KEYBOARD_MOD_SHIFT, XKB_KEY_F,          toggle_floating,   {}},
-  {LEADER,                        XKB_KEY_f,          toggle_fullscreen, {}},
-  {LEADER | CHRM_KEYBOARD_MOD_SHIFT, XKB_KEY_I,          change_mfact,      {.d = -0.05f}},
-  {LEADER | CHRM_KEYBOARD_MOD_SHIFT, XKB_KEY_O,          change_mfact,      {.d = 0.05f}},
+	{LEADER,                            XKB_KEY_q,                      quit, 			       {}},
+	{LEADER,                            XKB_KEY_Return, 	              spawn, 	           {.s = TERMINAL}},
+	{LEADER,                            XKB_KEY_b, 	                    spawn, 	           {.s = BROWSER}},
+	{LEADER,                            XKB_KEY_p, 	                    spawn, 	           {.s = MENU}},
+	{LEADER,                            XKB_KEY_x, 	  	                client_kill,	     {}},
+	{LEADER,                            XKB_KEY_j, 	  	                move_focus,        {.i = 1}},
+	{LEADER,                            XKB_KEY_k, 	  	                move_focus,        {.i = -1}},
+  {LEADER | CHRM_KEYBOARD_MOD_SHIFT,  XKB_KEY_F,                      toggle_floating,   {}},
+  {LEADER,                            XKB_KEY_f,                      toggle_fullscreen, {}},
+  {0,                                 XKB_KEY_XF86AudioRaiseVolume,   spawn, 				     {.s = "wpctl set-volume -l 1 @DEFAULT_SINK@ 10%+"}},
+  {0,                                 XKB_KEY_XF86AudioLowerVolume,   spawn, 				     {.s = "wpctl set-volume -l 1 @DEFAULT_SINK@ 10%-"}},
+  {0,                                 XKB_KEY_XF86AudioMute, 			    spawn, 				     {.s = "wpctl set-mute @DEFAULT_SINK@ toggle"}},
 
-  {LEADER,                        XKB_KEY_o,          change_nmaster,    {.i = -1}},
-  {LEADER,                        XKB_KEY_i,          change_nmaster,    {.i = 1}},
+  {0, 							                  XKB_KEY_XF86MonBrightnessDown,  spawn, 				     {.s = "brightnessctl set '10%-'"}},
+  {0, 							                  XKB_KEY_XF86MonBrightnessUp, 	  spawn, 				     {.s = "brightnessctl set '+10%'"}},
+  {LEADER,                            XKB_KEY_h,                      change_mfact,      {.d = -0.05f}},
+  {LEADER,                            XKB_KEY_l,                      change_mfact,      {.d = 0.05f}},
 
-  {LEADER | CHRM_KEYBOARD_MOD_SHIFT, XKB_KEY_M,          set_layout,        {.p = &layouts[1]}},
-  {LEADER,                        XKB_KEY_m,          set_layout,        {.p = &layouts[0]}},
+  {LEADER,                            XKB_KEY_i,                      change_nmaster,    {.i = -1}},
+  {LEADER,                            XKB_KEY_o,                      change_nmaster,    {.i = 1}},
 
-  {LEADER,                        XKB_KEY_minus,      change_gap,        {.i = -10}},
-  {LEADER,                        XKB_KEY_equal,      change_gap,        {.i = 10}},
+  {LEADER | CHRM_KEYBOARD_MOD_SHIFT,  XKB_KEY_N,                      set_layout,        {.p = &layouts[1]}},
+  {LEADER,                            XKB_KEY_n,                      set_layout,        {.p = &layouts[0]}},
 
-  {LEADER | CHRM_KEYBOARD_MOD_SHIFT, XKB_KEY_underscore, change_border,     {.i = -2}},
-  {LEADER | CHRM_KEYBOARD_MOD_SHIFT, XKB_KEY_plus,       change_border,     {.i = 2}},
+  {LEADER,                            XKB_KEY_minus,                  change_gap,        {.i = -10}},
+  {LEADER,                            XKB_KEY_equal,                  change_gap,        {.i = 10}},
+
+  {LEADER | CHRM_KEYBOARD_MOD_SHIFT,  XKB_KEY_underscore,             change_border,     {.i = -1}},
+  {LEADER | CHRM_KEYBOARD_MOD_SHIFT,  XKB_KEY_plus,                   change_border,     {.i = 1}},
 
   TAG(1, XKB_KEY_exclam),
   TAG(2, XKB_KEY_at),
   TAG(3, XKB_KEY_numbersign),
   TAG(4, XKB_KEY_dollar),
   TAG(5, XKB_KEY_percent),
+
+  VT(1), VT(2), VT(3), VT(4), VT(5), VT(6), 
+  VT(7), VT(8), VT(9), VT(10), VT(11), VT(12),
 };
 
 static struct mouse_bind mouse[] = {
-	{LEADER, 0, BTN_LEFT,  MOUSE_DRAG(window_move),   {}},
-	{LEADER, 0, BTN_RIGHT, MOUSE_DRAG(window_resize), {}},
+	{LEADER, 0, BTN_LEFT,  client_move,   {}},
+	{LEADER, 0, BTN_RIGHT, client_resize, {}},
 };
