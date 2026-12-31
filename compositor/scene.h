@@ -29,6 +29,11 @@ enum chrm_scene_node_types {
   CHRM_SCENE_NODE_SURFACE,
 };
 
+struct chrm_scene_node_dims {
+  double x, y;
+  uint32_t width, height;
+};
+
 struct chrm_scene_buffer {
   double x, y;
   uint32_t width, height;

@@ -1,8 +1,8 @@
 .venv/
 .cache/
-build/
-tests/
 wayland/proto/
+build/
+t/
 *.sh
 *.log*
 *.nix

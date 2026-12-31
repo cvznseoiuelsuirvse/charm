@@ -8,10 +8,9 @@
 #include "compositor/seat.h"
 
 struct chrm_window {
-  double x;
-  double y;
-  uint32_t width;
-  uint32_t height;
+  double x, y;
+  uint32_t width, height;
+
   double scale;
 
   char **title;

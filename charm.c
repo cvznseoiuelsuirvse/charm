@@ -51,15 +51,20 @@
 #define MIN_WINDOW_SIZE_PX 2
 #define MAX_STDIN_CHARS 128
 
+#define BAR_LAYOUT_BLOCK  tags
+#define BAR_TITLE_BLOCK   tags + 1
+#define BAR_TEXT_BLOCK    tags + 2
+#define BAR_BLOCKS_COUNT  tags + 3 // tags + layout indicator + title + text
+
 #define LAYOUT(mon)                                                            \
   {                                                                            \
     charm.layout.func();                                                        \
     output_commit(mon->output);                                                \
   }
 
-#define clients_for_each_in_tag(client, _tag) \
+#define windows_for_each_in_tag(client, _tag) \
   chrm_list_for_each(charm.clients, (client)) \
-    if (client->mapped && (client->tag & _tag))
+    if (is_client(client, CHRM_SCENE_NODE_WINDOW) && client->mapped && (client->tag & _tag))
 
 #define check_init(t, ret, out_label)                                          \
   if ((t) == NULL) {                                                           \
@@ -70,12 +75,10 @@
     chrm_log(CHRM_LOG_DEBUG, "initialized " #t);
 
 #define set_color(dst, src)                                                    \
-  {                                                                            \
-    dst[0] = src[0];                                                           \
-    dst[1] = src[1];                                                           \
-    dst[2] = src[2];                                                           \
-    dst[3] = src[3];                                                           \
-  }
+  dst[0] = src[0];                                                             \
+  dst[1] = src[1];                                                             \
+  dst[2] = src[2];                                                             \
+  dst[3] = src[3];
 
 #define pointer_x charm.pointer.x[charm.pointer.coords]
 #define pointer_y charm.pointer.y[charm.pointer.coords]
@@ -133,7 +136,7 @@ struct bar {
   uint32_t width, height;
 
   struct bar_block blocks[12];
-  size_t block_n;
+  // size_t block_n;
 };
 
 struct monitor {
@@ -228,7 +231,6 @@ struct {
 
   chrm_list *clients;
   struct client *focused_client;
-  int focused_client_idx;
   struct chrm_xdg_popup *popup_grab;
 
   chrm_list *monitors;
@@ -517,14 +519,18 @@ void cursor_move(struct chrm_cursor *cur, double x, double y) {
 int count_in_tag(uint32_t tag) {
   int count = 0;
   struct client *c;
-  clients_for_each_in_tag(c, tag) count++;
+  windows_for_each_in_tag(c, tag) {
+    chrm_log_value(c, "%p");
+    count++;
+  }
+  chrm_log_value(count, "%d");
   return count;
 }
 
 int count_tiled() {
   struct client *client;
   int i = 0;
-  clients_for_each_in_tag(client, charm.tag) {
+  windows_for_each_in_tag(client, charm.tag) {
     if (is_client(client, CHRM_SCENE_NODE_WINDOW) && !client->state) i++;
   }
   return i;
@@ -787,26 +793,35 @@ int spawn_proc(const char *s) {
 }
 
 struct client *tag_select_client(int direction) {
-  uint32_t clients = 0;
+  if (!charm.focused_client) return NULL;
+  
+  int64_t focused_z = charm.focused_client->node->z;
 
-  struct client *client;
-  clients_for_each_in_tag(client, charm.tag) {
-    if (is_client(client, CHRM_SCENE_NODE_WINDOW)) clients++;
-  }
+  int64_t n = 1ULL << 62;
+  int64_t d = n;
+  struct client *target = NULL;
 
-  if (!clients) return NULL;
-
-  charm.focused_client_idx =
-      (charm.focused_client_idx + direction + clients) % clients;
-
-  int c = 0;
-  clients_for_each_in_tag(client, charm.tag) {
-    if (is_client(client, CHRM_SCENE_NODE_WINDOW) && charm.focused_client_idx == c++) {
-      return client;
+  struct client *c;
+  windows_for_each_in_tag(c, charm.tag) {
+    int64_t dif = ((((int64_t)c->node->z - (int64_t)focused_z) * direction) % n + n) % n;
+    if (0 < dif && dif < d) {
+      d = dif;
+      target = c;
     }
   }
 
-  return NULL;
+  return target;
+}
+
+struct client *tag_select_topmost() {
+  struct client *target = NULL;
+
+  struct client *c;
+  windows_for_each_in_tag(c, charm.tag) {
+    if (!target || c->node->z > target->node->z) target = c;
+  }
+
+  return target;
 }
 
 struct client *client_from_connection(struct chrm_wl_connection *connection) {
@@ -957,8 +972,8 @@ void client_unmap(struct client *client, struct chrm_wl_surface *surface) {
   client->mapped = 0;
 
   if (client == charm.focused_client) {
-    charm.focused_client = NULL;
     struct client *prev = tag_select_client(-1);
+    charm.focused_client = NULL;
 
     if (prev) {
       client_change_focus(prev, pointer_x, pointer_y);
@@ -983,6 +998,8 @@ void client_unmap(struct client *client, struct chrm_wl_surface *surface) {
 }
 
 void client_unfocus(struct client *client) {
+  if (!client) return;
+
   chrm_log(CHRM_LOG_INFO, "client unfocus");
   struct chrm_wl_object *o;
   struct chrm_wl_connection *conn = client->conn;
@@ -1017,6 +1034,8 @@ void client_unfocus(struct client *client) {
 }
 
 void client_focus(struct client *client, double hotspot_x, double hotspot_y) {
+  if (!client) return;
+
   chrm_log(CHRM_LOG_INFO, "client focus");
   struct chrm_wl_connection *conn = client->conn;
   struct chrm_window *window = client->node->data;
@@ -1169,6 +1188,8 @@ void client_border_raise(struct client *client) {
 }
 
 void client_raise(struct client *client) {
+  if (!client) return;
+
   client_border_raise(client);
   chrm_scene_node_raise(charm.scene, client->node);
 }
@@ -1307,32 +1328,27 @@ void on_mouse_motion(struct chrm_input_mouse_event *event, void *userdata) {
     chrm_scene_node_update(charm.dnd.icon_node);
   }
 
-  struct client *focused = NULL;
-  uint32_t top = 0;
+  struct client *hit = NULL;
 
   struct client *c;
-  clients_for_each_in_tag(c, charm.tag) {
-    if (is_client(c, CHRM_SCENE_NODE_WINDOW)) {
-      struct chrm_window *window = c->node->data;
-      if (CURSOR_INSIDE(hot_x, hot_y, window->x, window->y, window->width, window->height) && c->node->z >= top) {
-          focused = c;
-          top = c->node->z;
-      }
-    } else if (is_client(c, CHRM_SCENE_NODE_SURFACE) &&
-               c->node->layer != CHRM_SCENE_LAYER_BACKGROUND) {
-      struct chrm_scene_surface *surf = c->node->data;
-      if (CURSOR_INSIDE(hot_x, hot_y, surf->x, surf->y, surf->width, surf->height) && c->node->z >= top) {
-          focused = c;
-          top = c->node->z;
-      }
+  windows_for_each_in_tag(c, charm.tag) {
+    if (!(is_client(c, CHRM_SCENE_NODE_WINDOW) || is_client(c, CHRM_SCENE_NODE_SURFACE))) continue;
+
+    struct chrm_scene_node_dims *rect = c->node->data;
+
+    if (CURSOR_INSIDE(hot_x, hot_y, rect->x, rect->y, rect->width, rect->height) &&
+        (!hit || c->node->z >= hit->node->z)) {
+      hit = c;
     }
   }
 
-  if (focused == charm.focused_client) {
+  if (hit == charm.focused_client) {
     if (charm.dnd.dst) {
-      struct chrm_window *window = focused->node->data;
+      struct chrm_window *window = hit->node->data;
+
+      // ideally we need to cache it
       struct chrm_wl_object *o;
-      chrm_wl_objects_for_each(focused->conn, o) {
+      chrm_wl_objects_for_each(hit->conn, o) {
         if (STREQ(o->iface->name, "wl_data_device")) {
           double lx, ly;
           chrm_window_surface_at(window, hot_x, hot_y, &lx, &ly);
@@ -1341,13 +1357,11 @@ void on_mouse_motion(struct chrm_input_mouse_event *event, void *userdata) {
                                 chrm_wl_fixed_from_double(ly));
         }
       }
-    } else {
-      client_pointer_move(focused, hot_x, hot_y);
-    }
+    } else
+      client_pointer_move(hit, hot_x, hot_y);
 
-  } else if (focused) {
-    client_change_focus(focused, hot_x, hot_y);
-  }
+  } else if (hit)
+    client_change_focus(hit, hot_x, hot_y);
 
 }
 
@@ -1642,13 +1656,13 @@ int on_xdg_toplevel_set_fullscreen(struct chrm_wl_connection *conn, chrm_wl_args
 int on_xdg_toplevel_move(struct chrm_wl_connection *conn, chrm_wl_args args, void *userdata) {
   chrm_input_add_combo(charm.input, 0, 0,
                             charm.seat->ptr_state.button,
-                            (chrm_input_combo_handler)client_move, NULL);
+                            (chrm_input_combo_handler)window_move, NULL);
   return 0;
 }
 int on_xdg_toplevel_resize(struct chrm_wl_connection *conn, chrm_wl_args args, void *userdata) {
   chrm_input_add_combo(charm.input, 0, 0,
                             charm.seat->ptr_state.button,
-                            (chrm_input_combo_handler)client_resize, NULL);
+                            (chrm_input_combo_handler)window_resize, NULL);
   return 0;
 }
 
@@ -2068,7 +2082,7 @@ void spawn(void *cl, int done, bind_args *args) {
   spawn_proc(args->s);
 }
 
-void client_kill(void *cl, int done, bind_args *args) {
+void window_kill(void *cl, int done, bind_args *args) {
   if (!charm.focused_client) return;
   chrm_window_close(charm.focused_client->node->data);
 }
@@ -2109,8 +2123,8 @@ void move_focus(void *cl, int done, bind_args *args) {
 void switch_tag(void *cl, int done, bind_args *args) {
   if (charm.tag == args->u) return;
 
-  charm.focused_client_idx = 0;
   bar_switch_tag(charm.tag, args->u);
+  client_unfocus(charm.focused_client);
 
   charm.tag = args->u;
 
@@ -2119,15 +2133,15 @@ void switch_tag(void *cl, int done, bind_args *args) {
     client_set_visibility(c, c->tag & charm.tag);
   }
   
-  struct client *prev = tag_select_client(0);
+  struct client *topmost = tag_select_topmost();
+  client_focus(topmost, pointer_x, pointer_y);
 
-  if (charm.focused_client) client_unfocus(charm.focused_client);
-  if (prev) client_focus(prev, pointer_x, pointer_y);
+  if (!topmost)
+    bar_clear_title();
+
+  bar_set_layout(&charm.layout);
 
   LAYOUT(charm.focused_mon);
-
-  if (!prev)
-    bar_clear_title();
 }
 
 void toggle_floating(void *cl, int done, bind_args *args) {
@@ -2156,7 +2170,7 @@ void change_nmaster(void *cl, int done, bind_args *args) {
     LAYOUT(mon);
 }
 
-void client_move_to_workspace(void *cl, int done, bind_args *args) {
+void window_move_to_workspace(void *cl, int done, bind_args *args) {
   if (!charm.focused_client || charm.tag == args->u) return;
 
   charm.focused_client->tag = args->u;
@@ -2191,9 +2205,8 @@ void switch_vt(void *cl, int done, bind_args *args) {
   chrm_session_switch_vt(charm.session, args->i);
 }
 
-void client_move(void *cl, int done, bind_args *args) {
-  if (!charm.focused_client || (charm.fullscreen & charm.tag) ||
-      !is_client(charm.focused_client, CHRM_SCENE_NODE_WINDOW))
+void window_move(void *cl, int done, bind_args *args) {
+  if (!charm.focused_client || (charm.fullscreen & charm.tag))
     return;
 
   struct client *client = charm.focused_client;
@@ -2230,9 +2243,8 @@ void client_move(void *cl, int done, bind_args *args) {
   output_commit(client->mon->output);
 }
 
-void client_resize(void *cl, int done, bind_args *args) {
-  if (!charm.focused_client || (charm.fullscreen & charm.tag) ||
-      !is_client(charm.focused_client, CHRM_SCENE_NODE_WINDOW))
+void window_resize(void *cl, int done, bind_args *args) {
+  if (!charm.focused_client || (charm.fullscreen & charm.tag))
     return;
 
   struct client *client = charm.focused_client;
@@ -2276,7 +2288,7 @@ void monocle() {
   if (charm.clients->size == 0) return;
 
   struct client *client;
-  clients_for_each_in_tag(client, charm.tag) {
+  windows_for_each_in_tag(client, charm.tag) {
     if (!is_client(client, CHRM_SCENE_NODE_WINDOW)) continue;
 
     struct chrm_window *window = client->node->data;
@@ -2323,7 +2335,7 @@ void tile() {
 
   struct client *client;
   size_t i = 0;
-  clients_for_each_in_tag(client, charm.tag) {
+  windows_for_each_in_tag(client, charm.tag) {
     if (!is_client(client, CHRM_SCENE_NODE_WINDOW)) continue;
 
     struct chrm_window *window = client->node->data;
@@ -2367,7 +2379,7 @@ skip_tiling_and_border:
 
 void bar_destroy() {
   struct bar *bar = &charm.bar;
-  for (size_t i = 0; i < bar->block_n; i++) {
+  for (size_t i = 0; i < BAR_BLOCKS_COUNT; i++) {
     struct bar_block block = bar->blocks[i];
     free(block.text.buffer);
   }
@@ -2377,27 +2389,24 @@ void bar_destroy() {
 }
 
 void bar_set_title(const char *title) {
-  struct bar_block *block;
   struct bar *bar = &charm.bar;
+  struct bar_block *block = &charm.bar.blocks[BAR_TITLE_BLOCK];
 
-  block = &charm.bar.blocks[tags + 1];
-
-  set_color(block->rect.color, bar_cfg.title.background_color);
-  bar_block_write_text(&charm.bar, block, title, bar->cfg->title.font_color);
+  bar_block_write_text(bar, block, title, bar->cfg->title.font_color);
   bar_block_update(block);
 }
 
 void bar_clear_title() {
-  struct bar_block *block;
-  block = &charm.bar.blocks[tags + 1];
-  set_color(block->rect.color, bar_cfg.text.background_color);
-  bar_block_clear_text(&charm.bar, block);
+  struct bar *bar = &charm.bar;
+  struct bar_block *block = &bar->blocks[BAR_TITLE_BLOCK];
+
+  bar_block_clear_text(bar, block);
   bar_block_update(block);
 }
 
 void bar_set_layout(struct layout *layout) {
-  struct bar_block *block = &charm.bar.blocks[tags];
   struct bar *bar = &charm.bar;
+  struct bar_block *block = &bar->blocks[BAR_LAYOUT_BLOCK];
 
   char text[16];
   int arg = 0;
@@ -2409,35 +2418,37 @@ void bar_set_layout(struct layout *layout) {
   }
   snprintf(text, sizeof(text), layout->repr, arg);
 
-  bar_block_write_text(&charm.bar, block, text, bar->cfg->layout.font_color);
+  bar_block_write_text(bar, block, text, bar->cfg->layout.font_color);
   bar_block_update(block);
 }
 
 void bar_switch_tag(uint32_t current, uint32_t next) {
   struct bar *bar = &charm.bar;
 
-  char label[16];
-  struct bar_block *block;
-  int tag_i;
+#define update_block(block, text, color1, color2)                              \
+  {                                                                            \
+    char label[16];                                                            \
+    set_color((block)->rect.color, color1);                                    \
+    snprintf(label, sizeof(label), "%s", text);                                \
+    bar_block_write_text(bar, block, label, color2);                           \
+  }
 
-  bit_index(current, tag_i);
-  block = &charm.bar.blocks[tag_i];
+  int current_tag_idx;
+  bit_index(current, current_tag_idx);
+  struct bar_block *current_block = &bar->blocks[current_tag_idx];
 
-  set_color(block->rect.color, bar->cfg->tag.background_inactive);
-  snprintf(label, sizeof(label), "%s", tag_lables[tag_i]);
+  int next_tag_idx;
+  bit_index(next, next_tag_idx);
+  struct bar_block *next_block  = &bar->blocks[next_tag_idx];
 
-  bar_block_write_text(&charm.bar, block, label, bar->cfg->tag.font_inactive);
-  bar_block_update(block);
+  update_block(current_block, tag_lables[current_tag_idx],
+               bar->cfg->tag.background_inactive, bar->cfg->tag.font_inactive);
 
-  bit_index(next, tag_i);
-  block = &charm.bar.blocks[tag_i];
+  update_block(next_block, tag_lables[next_tag_idx],
+               bar->cfg->tag.background_active, bar->cfg->tag.font_active);
 
-  set_color(block->rect.color, bar->cfg->tag.background_active);
-  snprintf(label, sizeof(label), "%s", tag_lables[tag_i]);
-
-  bar_block_write_text(&charm.bar, block, label, bar->cfg->tag.font_active);
-  bar_block_update(block);
-
+  bar_block_update(current_block);
+  bar_block_update(next_block);
 }
 
 void bar_block_init(struct bar *bar, struct bar_block *block) {
@@ -2463,7 +2474,6 @@ void bar_block_init(struct bar *bar, struct bar_block *block) {
   text->layer = CHRM_SCENE_LAYER_TOP;
   text->format = DRM_FORMAT_ABGR8888;
   block->text_node = chrm_scene_add_buffer(charm.scene, text);
-  
 }
 
 void bar_block_update(struct bar_block *block) {
@@ -2539,7 +2549,6 @@ int bar_create(struct chrm_output_mode *mode, double scale) {
   FT_Error error = 0;
 
   bar->cfg = &bar_cfg;
-  bar->block_n = tags + 3; // tags + layout indicator + title + stdin
 
   if ((error = FT_Init_FreeType(&bar->ft.library))) {
     chrm_log(CHRM_LOG_ERROR, "failed to initialize freetype: %s", FT_Error_String(error));
@@ -2595,7 +2604,7 @@ int bar_create(struct chrm_output_mode *mode, double scale) {
 
   uint32_t pen = 0;
 
-  for (size_t i = 0; i < bar->block_n; i++) {
+  for (size_t i = 0; i < BAR_BLOCKS_COUNT; i++) {
     struct bar_block *block = &bar->blocks[i];
     struct chrm_scene_rect *rect = &block->rect;
     rect->layer = CHRM_SCENE_LAYER_NORMAL;
@@ -2611,7 +2620,7 @@ int bar_create(struct chrm_output_mode *mode, double scale) {
     rect->height = bar->height;
     rect->width = bar->width;
 
-    if (i < tags) { // tag blocks
+    if (i < BAR_LAYOUT_BLOCK) { // tag blocks
       char label[16];
       snprintf(label, sizeof(label), "%s", tag_lables[i]);
 
@@ -2625,7 +2634,7 @@ int bar_create(struct chrm_output_mode *mode, double scale) {
       bar_block_write_text(bar, block, label, (!i ? bar->cfg->tag.font_active : bar->cfg->tag.font_inactive));
       bar_block_update(block);
 
-    } else if (i == tags) { // layout indicator
+    } else if (i == BAR_LAYOUT_BLOCK) {
       if (is_bar_horizontal(bar))
         rect->width = text_rect_width(strlen(charm.layout.repr), bar);
       else
@@ -2635,16 +2644,16 @@ int bar_create(struct chrm_output_mode *mode, double scale) {
       bar_block_init(bar, block);
       bar_set_layout(&charm.layout);
 
-    } else if (i == tags + 1) { // title
-      set_color(rect->color, bar->cfg->text.background_color);
+    } else if (i == BAR_TITLE_BLOCK) {
       if (is_bar_horizontal(bar))
         rect->width = mode->width - pen;
       else
         rect->height = mode->height - pen;
 
+      set_color(rect->color, bar->cfg->title.background_color);
       bar_block_init(bar, block);
                                   
-    } else if (i == tags + 2) { // stdin
+    } else if (i == BAR_TEXT_BLOCK) {
       const char *label = "charm o_0";
 
       if (is_bar_horizontal(bar)) {

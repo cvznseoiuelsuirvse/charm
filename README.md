@@ -1,5 +1,5 @@
 ## About
-**charm** - a wayland window manager + compositor from scratch (no libwayland; no wlroots)
+**charm** - a wayland window manager + compositor built from scratch (no libwayland; no wlroots)
 dwm/dwl-like tiling: tags, layouts, borders, bar
 
 ## Written from scratch
@@ -50,5 +50,4 @@ dwm/dwl-like tiling: tags, layouts, borders, bar
 - fontconfig replacement: XML parser for fonts.conf, font lookup and matching (FreeType is used only for rasterizing).
 
 ## Preview
-![preview1](screen.png)
-![preview2](screen2.png)
+![preview](screen.png)

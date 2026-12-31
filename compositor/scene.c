@@ -25,11 +25,6 @@ struct chrm_scene {
   struct chrm_output_events output_events;
 };
 
-struct chrm_node_dims {
-  double x, y;
-  uint32_t width, height;
-};
-
 static void unref_window_quads(struct chrm_scene_node *node) {
   struct chrm_quad *quad;
   chrm_list_for_each(node->quads, quad)
@@ -349,7 +344,7 @@ struct chrm_scene *chrm_scene_init(struct chrm_output_manager *mgr) {
   scene->nodes = chrm_list_new();
 
   int t = sizeof(*scene->z_state) * 8 - 2;
-  uint64_t slice = (1 << t) / LENGTH(scene->z_state);
+  uint64_t slice = (1ULL << t) / LENGTH(scene->z_state);
   for (size_t i = 0; i < LENGTH(scene->z_state); i++)
     scene->z_state[i] = slice * i + 1;
 
@@ -453,8 +448,8 @@ void chrm_scene_node_move(struct chrm_scene_node *node, double x, double y) {
     }
 
   } else {
-    ((struct chrm_node_dims *)node->data)->x = x;
-    ((struct chrm_node_dims *)node->data)->y = y;
+    ((struct chrm_scene_node_dims *)node->data)->x = x;
+    ((struct chrm_scene_node_dims *)node->data)->y = y;
   }
 
 }

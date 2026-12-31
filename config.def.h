@@ -5,7 +5,7 @@
 
 #define TAG(n, shift_key)                                                      \
   {LEADER, XKB_KEY_##n, switch_tag, {.u = 1 << (n - 1)}}, {                    \
-    LEADER | CHRM_KEYBOARD_MOD_SHIFT, shift_key, client_move_to_workspace, {   \
+    LEADER | CHRM_KEYBOARD_MOD_SHIFT, shift_key, window_move_to_workspace, {   \
       .u = 1 << (n - 1)                                                        \
     }                                                                          \
   }
@@ -108,7 +108,7 @@ static struct key_bind keys[] = {
 	{LEADER,                            XKB_KEY_Return, 	              spawn, 	           {.s = TERMINAL}},
 	{LEADER,                            XKB_KEY_b, 	                    spawn, 	           {.s = BROWSER}},
 	{LEADER,                            XKB_KEY_p, 	                    spawn, 	           {.s = MENU}},
-	{LEADER,                            XKB_KEY_x, 	  	                client_kill,	     {}},
+	{LEADER,                            XKB_KEY_x, 	  	                window_kill,	     {}},
 	{LEADER,                            XKB_KEY_j, 	  	                move_focus,        {.i = 1}},
 	{LEADER,                            XKB_KEY_k, 	  	                move_focus,        {.i = -1}},
   {LEADER | CHRM_KEYBOARD_MOD_SHIFT,  XKB_KEY_F,                      toggle_floating,   {}},
@@ -145,6 +145,6 @@ static struct key_bind keys[] = {
 };
 
 static struct mouse_bind mouse[] = {
-	{LEADER, 0, BTN_LEFT,  client_move,   {}},
-	{LEADER, 0, BTN_RIGHT, client_resize, {}},
+	{LEADER, 0, BTN_LEFT,  window_move,   {}},
+	{LEADER, 0, BTN_RIGHT, window_resize, {}},
 };

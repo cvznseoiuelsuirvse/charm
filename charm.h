@@ -93,11 +93,11 @@ struct layout {
 
 COMBO_HANDLER(quit);
 COMBO_HANDLER(spawn);
-COMBO_HANDLER(client_kill);
+COMBO_HANDLER(window_kill);
 COMBO_HANDLER(move_focus);
 COMBO_HANDLER(switch_tag);
 COMBO_HANDLER(toggle_floating);
-COMBO_HANDLER(client_move_to_workspace);
+COMBO_HANDLER(window_move_to_workspace);
 COMBO_HANDLER(change_mfact);
 COMBO_HANDLER(change_nmaster);
 COMBO_HANDLER(set_layout);
@@ -105,8 +105,8 @@ COMBO_HANDLER(toggle_fullscreen);
 COMBO_HANDLER(change_border);
 COMBO_HANDLER(change_gap);
 COMBO_HANDLER(switch_vt);
-COMBO_HANDLER(client_move);
-COMBO_HANDLER(client_resize);
+COMBO_HANDLER(window_move);
+COMBO_HANDLER(window_resize);
 LAYOUT_FUNC(tile);
 LAYOUT_FUNC(monocle);
 
